@@ -211,6 +211,14 @@
     bh.alignOnSurface('N1', [0.3, 0.2, 5], [0.3, 0.2, 4], S);
     check('E11 alignOnSurface: line meets the plane z=0', near(bh.pos('N1'), [0.3, 0.2, 0], 1e-9) && bh.assoc('N1') === S, bh.pos('N1').join(','));
     void D;
+    // moveVertices: several vertices in one step; with the third argument associated vertices are projected
+    // (N1 is on the plane z=0, N2 is still associated with its corner point)
+    const p2 = bh.pos('N2'), nUndo = model.undoStack.length;
+    bh.moveVertices(['N1', 'N2'], [[0.4, 0.3, 0.7], [p2[0] + 0.1, p2[1], p2[2]]], true);
+    check('E11 moveVertices with projection: one step, vertices stay on their geometry', model.undoStack.length === nUndo + 1 && near(bh.pos('N1'), [0.4, 0.3, 0], 1e-9) && near(bh.pos('N2'), p2, 1e-9), bh.pos('N1').join(',') + ' | ' + bh.pos('N2').join(','));
+    bh.moveVertices(['N1', 'N2'], [[0.4, 0.3, 0.7], [p2[0] + 0.1, p2[1], p2[2]]]);
+    check('E11 moveVertices without projection keeps the given points', near(bh.pos('N1'), [0.4, 0.3, 0.7], 1e-12) && near(bh.pos('N2'), [p2[0] + 0.1, p2[1], p2[2]], 1e-12), bh.pos('N1').join(',') + ' | ' + bh.pos('N2').join(','));
+    check('E11 moveVertices needs one point per vertex', /每个顶点/.test(throws(() => bh.moveVertices(['N1', 'N2'], [[0, 0, 0]]))));
     fresh(); await bh.importStep('bh_cyl.step');
     let r = bh.blockOnSolid('V0', { mode: 'ogrid', ratio: 0.5 });
     m = bh.mesh();
