@@ -876,8 +876,8 @@
     }, { passive: false });
     window.addEventListener('keydown', e => {
       if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
-      if (e.ctrlKey && e.key.toLowerCase() === 'z') { $('btnUndo').click(); e.preventDefault(); }
-      else if (e.ctrlKey && e.key.toLowerCase() === 'y') { $('btnRedo').click(); e.preventDefault(); }
+      if (e.ctrlKey && e.key.toLowerCase() === 'z') { if (!e.repeat) $('btnUndo').click(); e.preventDefault(); }
+      else if (e.ctrlKey && e.key.toLowerCase() === 'y') { if (!e.repeat) $('btnRedo').click(); e.preventDefault(); }
       else if (e.key === 'Escape') { $('help').hidden = true; clearSel(); }
       else if (e.key === 'Delete') OPS.opDelete();
       else if (e.key === 'ArrowLeft' && play.steps.length) $('pbPrev').click();

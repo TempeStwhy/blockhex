@@ -37,7 +37,7 @@
         const r = fn();
         this._d = null;
         this.normalize();
-        this.undoStack.push(snap); this.redoStack.length = 0;
+        this.undoStack.push({ st: snap, mesh: this.mesh }); this.redoStack.length = 0;
         this.mesh = null; this.log.push(label);
         return r;
       } catch (e) {
@@ -45,18 +45,27 @@
         throw e;
       }
     }
-    undo() {
-      if (!this.undoStack.length) return false;
-      this.redoStack.push(JSON.stringify(this.st));
-      this.st = JSON.parse(this.undoStack.pop()); this._d = null; this.mesh = null;
+    // mesh-only operations are undo steps too; the mesh is kept by reference, so fn must replace it rather than edit it in place
+    commitMesh(fn) {
+      const entry = { st: JSON.stringify(this.st), mesh: this.mesh };
+      try {
+        const r = fn();
+        if (this.mesh !== entry.mesh) { this.undoStack.push(entry); this.redoStack.length = 0; }
+        return r;
+      } catch (e) {
+        this.mesh = entry.mesh;
+        throw e;
+      }
+    }
+    _swap(from, to) {
+      if (!from.length) return false;
+      to.push({ st: JSON.stringify(this.st), mesh: this.mesh });
+      const e = from.pop();
+      this.st = JSON.parse(e.st); this._d = null; this.mesh = e.mesh;
       return true;
     }
-    redo() {
-      if (!this.redoStack.length) return false;
-      this.undoStack.push(JSON.stringify(this.st));
-      this.st = JSON.parse(this.redoStack.pop()); this._d = null; this.mesh = null;
-      return true;
-    }
+    undo() { return this._swap(this.undoStack, this.redoStack); }
+    redo() { return this._swap(this.redoStack, this.undoStack); }
 
     derive() {
       if (this._d) return this._d;

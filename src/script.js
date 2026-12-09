@@ -116,13 +116,13 @@
     const eMid = k => { const pl = model.edgePolyline(k, 2); return pl[pl.length >> 1]; };
 
     function oneStep(fn) {
-      const snap = JSON.stringify(model.st), n0 = model.undoStack.length;
+      const snap = JSON.stringify(model.st), mesh0 = model.mesh, n0 = model.undoStack.length;
       try {
         const r = fn();
-        if (model.undoStack.length > n0) { model.undoStack.length = n0; model.undoStack.push(snap); }
+        if (model.undoStack.length > n0) { model.undoStack.length = n0; model.undoStack.push({ st: snap, mesh: mesh0 }); }
         return r;
       } catch (e) {
-        model.st = JSON.parse(snap); model._d = null; model.mesh = null; model.undoStack.length = n0;
+        model.st = JSON.parse(snap); model._d = null; model.mesh = mesh0; model.undoStack.length = n0;
         throw e;
       }
     }
@@ -349,13 +349,13 @@
     });
     def('reverseLaw', es => { model.reverseLaw(list(es).map(eKey)); });
 
-    def('mesh', blocks => statsOf(BH.generateMesh(model, { blocks: list(blocks).map(bId) })));
-    def('smooth', iters => {
+    def('mesh', blocks => model.commitMesh(() => statsOf(BH.generateMesh(model, { blocks: list(blocks).map(bId) }))));
+    def('smooth', iters => model.commitMesh(() => {
       // smooth a copy so that the snapshot of the previous step keeps its own node positions
       if (model.mesh) model.mesh = Object.assign({}, model.mesh, { X: model.mesh.X.slice() });
       return statsOf(BH.smoothMesh(model, Math.max(1, iters | 0)));
-    });
-    def('clearMesh', () => { model.mesh = null; });
+    }));
+    def('clearMesh', () => { model.commitMesh(() => { model.mesh = null; }); });
     def('exportBDF', (name, mat) => {
       const text = BH.exportBDF(model, mat || {});
       if (host.download) host.download(name || 'blockhex.bdf', text);

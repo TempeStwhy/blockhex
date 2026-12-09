@@ -860,7 +860,7 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
         const r = fn();
         this._d = null;
         this.normalize();
-        this.undoStack.push(snap); this.redoStack.length = 0;
+        this.undoStack.push({ st: snap, mesh: this.mesh }); this.redoStack.length = 0;
         this.mesh = null; this.log.push(label);
         return r;
       } catch (e) {
@@ -868,18 +868,27 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
         throw e;
       }
     }
-    undo() {
-      if (!this.undoStack.length) return false;
-      this.redoStack.push(JSON.stringify(this.st));
-      this.st = JSON.parse(this.undoStack.pop()); this._d = null; this.mesh = null;
+    // mesh-only operations are undo steps too; the mesh is kept by reference, so fn must replace it rather than edit it in place
+    commitMesh(fn) {
+      const entry = { st: JSON.stringify(this.st), mesh: this.mesh };
+      try {
+        const r = fn();
+        if (this.mesh !== entry.mesh) { this.undoStack.push(entry); this.redoStack.length = 0; }
+        return r;
+      } catch (e) {
+        this.mesh = entry.mesh;
+        throw e;
+      }
+    }
+    _swap(from, to) {
+      if (!from.length) return false;
+      to.push({ st: JSON.stringify(this.st), mesh: this.mesh });
+      const e = from.pop();
+      this.st = JSON.parse(e.st); this._d = null; this.mesh = e.mesh;
       return true;
     }
-    redo() {
-      if (!this.redoStack.length) return false;
-      this.undoStack.push(JSON.stringify(this.st));
-      this.st = JSON.parse(this.redoStack.pop()); this._d = null; this.mesh = null;
-      return true;
-    }
+    undo() { return this._swap(this.undoStack, this.redoStack); }
+    redo() { return this._swap(this.redoStack, this.undoStack); }
 
     derive() {
       if (this._d) return this._d;
@@ -2055,13 +2064,13 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     const eMid = k => { const pl = model.edgePolyline(k, 2); return pl[pl.length >> 1]; };
 
     function oneStep(fn) {
-      const snap = JSON.stringify(model.st), n0 = model.undoStack.length;
+      const snap = JSON.stringify(model.st), mesh0 = model.mesh, n0 = model.undoStack.length;
       try {
         const r = fn();
-        if (model.undoStack.length > n0) { model.undoStack.length = n0; model.undoStack.push(snap); }
+        if (model.undoStack.length > n0) { model.undoStack.length = n0; model.undoStack.push({ st: snap, mesh: mesh0 }); }
         return r;
       } catch (e) {
-        model.st = JSON.parse(snap); model._d = null; model.mesh = null; model.undoStack.length = n0;
+        model.st = JSON.parse(snap); model._d = null; model.mesh = mesh0; model.undoStack.length = n0;
         throw e;
       }
     }
@@ -2288,13 +2297,13 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     });
     def('reverseLaw', es => { model.reverseLaw(list(es).map(eKey)); });
 
-    def('mesh', blocks => statsOf(BH.generateMesh(model, { blocks: list(blocks).map(bId) })));
-    def('smooth', iters => {
+    def('mesh', blocks => model.commitMesh(() => statsOf(BH.generateMesh(model, { blocks: list(blocks).map(bId) }))));
+    def('smooth', iters => model.commitMesh(() => {
       // smooth a copy so that the snapshot of the previous step keeps its own node positions
       if (model.mesh) model.mesh = Object.assign({}, model.mesh, { X: model.mesh.X.slice() });
       return statsOf(BH.smoothMesh(model, Math.max(1, iters | 0)));
-    });
-    def('clearMesh', () => { model.mesh = null; });
+    }));
+    def('clearMesh', () => { model.commitMesh(() => { model.mesh = null; }); });
     def('exportBDF', (name, mat) => {
       const text = BH.exportBDF(model, mat || {});
       if (host.download) host.download(name || 'blockhex.bdf', text);
@@ -3196,8 +3205,8 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     }, { passive: false });
     window.addEventListener('keydown', e => {
       if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
-      if (e.ctrlKey && e.key.toLowerCase() === 'z') { $('btnUndo').click(); e.preventDefault(); }
-      else if (e.ctrlKey && e.key.toLowerCase() === 'y') { $('btnRedo').click(); e.preventDefault(); }
+      if (e.ctrlKey && e.key.toLowerCase() === 'z') { if (!e.repeat) $('btnUndo').click(); e.preventDefault(); }
+      else if (e.ctrlKey && e.key.toLowerCase() === 'y') { if (!e.repeat) $('btnRedo').click(); e.preventDefault(); }
       else if (e.key === 'Escape') { $('help').hidden = true; clearSel(); }
       else if (e.key === 'Delete') OPS.opDelete();
       else if (e.key === 'ArrowLeft' && play.steps.length) $('pbPrev').click();
