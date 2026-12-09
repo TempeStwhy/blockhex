@@ -171,7 +171,7 @@
     const close = (a, b) => Math.abs(a - b) <= 1e-3 * Math.max(Math.abs(a), Math.abs(b), 1e-30);
     function surfInfo(s) {
       const f = s.fit;
-      return { name: 'S' + s.id, type: f.type, r: f.r, axis: f.a || f.n, origin: f.o, center: s.center.slice(), bbox: s.bbox, solid: 'V' + s.solid,
+      return { name: 'S' + s.id, type: f.type, exact: f.type !== 'mesh' || !!(BH.exactKernel && (s.occ != null || (s.partRef && s.partRef.some(x => x.occ != null)))), r: f.r, axis: f.a || f.n, origin: f.o, center: s.center.slice(), bbox: s.bbox, solid: 'V' + s.solid,
         curves: s.curves.filter(c => !model.geom.curves[c].dead).map(c => 'C' + c), parts: (s.parts || []).map(p => 'S' + p) };
     }
     function curveInfo(c) {

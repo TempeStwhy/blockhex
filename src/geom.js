@@ -269,7 +269,31 @@
     c.type = 'poly';
   }
 
-  function curveSnap(c, p) {
+  // Exact geometry kernel (OpenCascade B-Rep kept by the wasm importer), set by the host once the wasm is loaded:
+  //   { projectFace(id, p), projectEdge(id, p) -> nearest point [x, y, z] of the trimmed face / the edge or null, release() }
+  // Magix3D projects on the B-Rep itself (GeomProjectImplementation: BRepExtrema between the point and the face).
+  // Here the kernel projects on every curve (its B-Rep edges) and on the surfaces that have no analytic form, which
+  // used to be projected on their tessellation. Planes, cylinders and spheres confirmed by the B-Rep keep their
+  // closed-form projection, with the parameters of the B-Rep surface instead of the fitted ones; it ignores the
+  // trimming of the face (the one deviation from Magix3D left).
+  // Without a kernel (shapes not kept at import) everything falls back on the tessellation.
+  BH.exactKernel = null;
+  const ANALYTIC = { plane: 'plane', cylinder: 'cyl', sphere: 'sphere' };
+
+  function exactEdgePoint(c, p) {
+    const k = BH.exactKernel;
+    let best = null, bd = Infinity;
+    for (const id of c.occ) {
+      const q = k.projectEdge(id, p);
+      if (!q) continue;
+      const d = V.dist(p, q);
+      if (d < bd) { bd = d; best = q; }
+    }
+    return best;
+  }
+
+  function curveSnap(c, p, approx) {
+    if (c.exact && !approx && BH.exactKernel) { const q = exactEdgePoint(c, p); if (q) return q; }
     if (c.type === 'poly' && c.ana && c.ana.length) {
       // tessellated intersection curve: pull the point back onto the analytic surfaces it borders
       const eps = 1e-14 * (1 + c.length);
@@ -302,13 +326,13 @@
     return l < 1e-14 ? p : V.add(o, V.mul(d, r / l));
   }
 
-  BH.curveEval = function (c, s) {
+  BH.curveEval = function (c, s, approx) {
     if (c.closed) s = s - Math.floor(s); else s = Math.min(1, Math.max(0, s));
     const target = s * c.length, cum = c.cum;
     let lo = 0, hi = cum.length - 1;
     while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] <= target) lo = m; else hi = m; }
     const seg = cum[hi] - cum[lo];
-    return curveSnap(c.seg ? c.seg[lo] : c, V.lerp(c.pts[lo], c.pts[hi], seg > 0 ? (target - cum[lo]) / seg : 0));
+    return curveSnap(c.seg ? c.seg[lo] : c, V.lerp(c.pts[lo], c.pts[hi], seg > 0 ? (target - cum[lo]) / seg : 0), approx);
   };
 
   BH.curveProject = function (c, p) {
@@ -320,13 +344,21 @@
       if (d < best) { best = d; bq = q; bi = i; bs = (c.cum[i] + t * (c.cum[i + 1] - c.cum[i])) / c.length; }
     }
     // a composite curve snaps on the analytic shape of the source curve the segment came from
-    const q = curveSnap(c.seg ? c.seg[bi] : c, bq);
+    const sc = c.seg ? c.seg[bi] : c;
+    let q = curveSnap(sc, bq);
+    if (sc.exact && BH.exactKernel) {
+      // bq is the foot on a chord: snapped, it lands beside the true nearest point of the curve (a point already on the
+      // curve would not project on itself). The B-Rep edge gives the nearest point itself.
+      const e = exactEdgePoint(sc, p);
+      if (e && V.dist(e, q) <= 2 * V.dist(c.pts[bi], c.pts[bi + 1])) q = e;
+    }
     return { p: q, s: bs, d: V.dist(p, q) };
   };
 
   BH.surfClosest = function (s, p) { return bvhClosest(s.bvh, p); };
 
-  BH.surfProject = function (s, p) {
+  // approx = true: stay on the tessellation where there is no analytic form (cheap; for display and for measuring lengths)
+  BH.surfProject = function (s, p, approx) {
     const f = s.fit;
     if (f.type === 'plane') return V.sub(p, V.mul(f.n, V.dot(V.sub(p, f.o), f.n)));
     if (f.type === 'cyl') {
@@ -336,13 +368,27 @@
       const d = V.sub(p, f.o), l = V.len(d);
       if (l > 1e-12 * f.r) return V.add(f.o, V.mul(d, f.r / l));
     }
+    const K = approx ? null : BH.exactKernel;
     const c = bvhClosest(s.bvh, p);
     if (s.partEnd && c.t >= 0) {
-      // composite surface: the nearest triangle tells which source surface is hit; use its analytic shape when it has one
+      // composite surface: the nearest triangle tells which source surface is hit
       let k = 0;
       while (c.t >= s.partEnd[k]) k++;
-      if (s.partRef[k].fit.type !== 'mesh') return BH.surfProject(s.partRef[k], p);
+      const hit = s.partRef[k];
+      if (K) {
+        // Magix3D projects on every face of a composite and keeps the nearest result. Only the source surfaces whose
+        // tessellation comes about as close as the hit one can win, so only those are projected (exactly, as trimmed faces).
+        const lim = c.d + s.margin, cand = s.partRef.filter(x => x === hit || (x.occ != null && hit.occ != null && bvhClosest(x.bvh, p).d <= lim));
+        if (cand.length > 1) {
+          let best = null, bd = Infinity;
+          for (const x of cand) { const q = K.projectFace(x.occ, p), d = q ? V.dist(p, q) : Infinity; if (d < bd) { bd = d; best = q; } }
+          if (best) return best;
+        }
+      }
+      if (hit.fit.type !== 'mesh' || (K && hit.occ != null)) return BH.surfProject(hit, p, approx);
+      return c.p;
     }
+    if (K && s.occ != null) { const q = K.projectFace(s.occ, p); if (q) return q; }
     return c.p;
   };
 
@@ -440,6 +486,23 @@
           fit: fitSurface(pts, N ? nrm : null, tol), curves: [], center: V.mean(pts),
           color: bf.color || null
         };
+        if (bf.shape != null && BH.exactKernel) {
+          // the B-Rep says what the surface really is: a fit that the B-Rep does not confirm is dropped
+          s.occ = bf.shape; s.occType = bf.type; s.occEdges = bf.edges || [];
+          if (s.fit.type !== 'mesh' && ANALYTIC[bf.type] !== s.fit.type) s.fit = { type: 'mesh' };
+          const q = bf.params, f = s.fit;
+          if (f.type !== 'mesh' && q && q.length) {
+            // a confirmed fit takes the parameters of the B-Rep surface (the fit is only as good as the tessellation),
+            // in the conventions of fitSurface: same orientation, origin = the point of the plane / axis nearest to 0
+            if (f.type === 'sphere') s.fit = { type: 'sphere', o: [q[0], q[1], q[2]], r: q[3] };
+            else {
+              let d = [q[3], q[4], q[5]];
+              const o = [q[0], q[1], q[2]];
+              if (V.dot(d, f.type === 'plane' ? f.n : f.a) < 0) d = V.mul(d, -1);
+              s.fit = f.type === 'plane' ? { type: 'plane', o: V.mul(d, V.dot(o, d)), n: d } : { type: 'cyl', o: V.sub(o, V.mul(d, V.dot(o, d))), a: d, r: q[6] };
+            }
+          }
+        }
         geom.surfaces.push(s); solid.surfs.push(s.id);
         for (const [k, cnt] of ecount) if (cnt === 1) { if (!edgeFaces.has(k)) edgeFaces.set(k, []); edgeFaces.get(k).push(s.id); }
       }
@@ -489,6 +552,21 @@
           if (!(c.length > 0)) return;
           fitCurve(c, tol);
           c.ana = c.surfs.map(id => geom.surfaces[id]).filter(q => q.fit.type !== 'mesh');
+          const ss = c.surfs.map(id => geom.surfaces[id]);
+          if (BH.exactKernel && ss.every(q => q.occ != null)) {
+            // B-Rep edges of this curve: among the edges common to its surfaces, those the chain actually runs on
+            const common = ss[0].occEdges.filter(e => ss.every(q => q.occEdges.includes(e))), on = new Set();
+            c.occ = common;
+            for (let i = 0; i < pts.length; i += Math.max(1, (pts.length - 1) >> 3)) {
+              let be = null, bd = Infinity;
+              for (const e of common) { const q = BH.exactKernel.projectEdge(e, pts[i]), d = q ? V.dist(q, pts[i]) : Infinity; if (d < bd) { bd = d; be = e; } }
+              if (be != null) on.add(be);
+            }
+            c.occ = [...on];
+            // points are snapped on the B-Rep edges; type / prm (fitted on the tessellation, so only as good as the fit)
+            // stay as the description of the shape and as the fallback
+            if (c.occ.length) c.exact = true;
+          }
           geom.curves.push(c); solid.curves.push(c.id);
           for (const sid of c.surfs) geom.surfaces[sid].curves.push(c.id);
           const ends = closed ? (isCorner(chain[0]) ? [chain[0]] : []) : [chain[0], chain[chain.length - 1]];
@@ -541,7 +619,7 @@
       id, solid: solid.id, tri, bvh: buildBVH(tri), bbox: box, fit: sameFit(parts, 2e-6 * (V.dist(box[0], box[1]) || 1)),
       curves: [], center: V.mul(sum, 1 / n), color: parts[0].color, parts: ids.slice()
     };
-    if (s.fit.type === 'mesh') { let e = 0; s.partRef = parts; s.partEnd = parts.map(x => (e += x.tri.length / 9)); }
+    if (s.fit.type === 'mesh') { let e = 0; s.partRef = parts; s.partEnd = parts.map(x => (e += x.tri.length / 9)); s.margin = 1e-3 * (V.dist(solid.bbox[0], solid.bbox[1]) || 1); }
     // a curve seen once is on the border of the composite, a curve seen twice is inside it and disappears
     for (const [c, k] of seen) {
       const cv = geom.curves[c];

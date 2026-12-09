@@ -226,7 +226,125 @@
     check('E11 sphere O-grid: 7 blocks, same mesh size as Magix3D (7000 / 7351)', nb() === 7 && m.hexa === 7000 && m.nodes === 7351 && m.negative === 0, nb() + ' blocks ' + m.hexa + ' / ' + m.nodes + ' qmin ' + m.qmin.toFixed(3));
     check('E11 sphere wall nodes on the surface (R=1)', ds.max < 1e-5 && ds.nodes > 0, ds.max + ' over ' + ds.nodes);
     void r;
-  }); else { fails++; log('FAIL occt not loaded'); }
+  });
+  else { fails++; log('FAIL occt not loaded'); }
+
+  // exact projection on the B-Rep kept by the rebuilt wasm (vendor/occt-kernel); everything above ran without it
+  if (occt) await sec('E12 exact projection', async () => {
+    check('E12 wasm exports the exact kernel', typeof occt.ProjectOnFace === 'function' && typeof occt.ProjectOnFaceReference === 'function');
+    const pt = r => (r ? [r[0], r[1], r[2]] : null);
+    const kernel = {
+      projectFace: (id, p) => pt(occt.ProjectOnFace(id, p[0], p[1], p[2])), projectEdge: (id, p) => pt(occt.ProjectOnEdge(id, p[0], p[1], p[2])),
+      release: () => occt.ReleaseShapes()
+    };
+    const freshK = defl => {
+      model = new BH.Model();
+      bh = BH.createScriptAPI(model, {
+        async loadGeometry(name) {
+          const res = occt.ReadStepFile(b64(window.BH_TEST_STEP[name]), { linearDeflectionType: 'bounding_box_ratio', linearDeflection: defl || 0.001, angularDeflection: 0.1, keepShapes: !!BH.exactKernel });
+          BH.buildGeometry(res, name, model.geom);
+        }
+      });
+    };
+    let seed = 12345;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const around = (bb, k) => [0, 1, 2].map(i => bb[0][i] + (bb[1][i] - bb[0][i]) * ((1 + 2 * k) * rnd() - k));
+
+    // --- cone frustum: no analytic form in BlockHex, closed-form nearest point known
+    BH.exactKernel = kernel;
+    freshK(); await bh.importStep('bh_cone.step');
+    log(bh.describe());
+    const g = model.geom, cone = g.surfaces.find(q => q.occType === 'cone');
+    check('E12 cone face: free-form for the fit, known to the kernel', !!cone && cone.fit.type === 'mesh' && cone.occ != null && bh.surfaceInfo('S' + cone.id).exact === true, g.surfaces.map(q => q.fit.type + '/' + q.occType).join(' '));
+    const rims = g.curves.filter(c => c.type === 'circle' && c.closed).sort((x, y) => y.prm.r - x.prm.r);
+    check('E12 cone rims: fitted as circles, snapped on their B-Rep edge', rims.length === 2 && rims.every(c => c.exact && c.occ && c.occ.length === 1), rims.map(c => c.prm.r.toFixed(6) + ' occ ' + (c.occ || []).length + (c.exact ? ' exact' : '')).join(' | '));
+    const o0 = rims[0].prm.o, o1 = rims[1].prm.o, r0 = rims[0].prm.r, r1 = rims[1].prm.r, H = V.dist(o0, o1), ax = V.mul(V.sub(o1, o0), 1 / H);
+    const onFrustum = p => {
+      const q = V.sub(p, o0), z = V.dot(q, ax), e = V.sub(q, V.mul(ax, z)), r = V.len(e);
+      const t = Math.min(1, Math.max(0, ((r - r0) * (r1 - r0) + z * H) / ((r1 - r0) * (r1 - r0) + H * H)));
+      return V.add(o0, V.add(V.mul(ax, t * H), V.mul(e, (r0 + t * (r1 - r0)) / r)));
+    };
+    let eExact = 0, eTess = 0, nIn = 0, nRim = 0;
+    for (let i = 0; i < 400; i++) {
+      const p = around(cone.bbox, 0.3), q = V.sub(p, o0), z = V.dot(q, ax);
+      if (V.len(V.sub(q, V.mul(ax, z))) < 0.05) continue;
+      const ref = onFrustum(p);
+      const zr = V.dot(V.sub(ref, o0), ax);
+      if (zr > 1e-9 && zr < H - 1e-9) nIn++; else nRim++;
+      eExact = Math.max(eExact, V.dist(BH.surfProject(cone, p), ref));
+      eTess = Math.max(eTess, V.dist(BH.surfProject(cone, p, true), ref));
+    }
+    check('E12 cone: projection = closed-form nearest point of the trimmed frustum', eExact < 1e-7 && nIn > 50 && nRim > 50, 'max error ' + eExact.toExponential(2) + ' (' + nIn + ' inside, ' + nRim + ' on a rim); on the tessellation ' + eTess.toExponential(2));
+    check('E12 cone: tessellation projection is the coarse one', eTess > 100 * eExact, eTess.toExponential(2));
+
+    // the block the cylinder O-grid builds, with its corners on the two rims of the frustum
+    const coneBlock = () => {
+      const [u, w] = BH.geomInternals.basis(ax);
+      const P = [[o0, r0], [o1, r1]].flatMap(([o, r]) => [0, 1, 2, 3].map(q => { const t = Math.PI / 4 + q * Math.PI / 2; return V.add(o, V.add(V.mul(u, r * Math.cos(t)), V.mul(w, r * Math.sin(t)))); }));
+      const b = model.createBlockPts(P, 'V0'), v = model.st.blocks[b].v, fk = BH.fkey;
+      model.autoAssociateAll(0.02, true);
+      model.ogrid([b], [fk(v.slice(0, 4)), fk(v.slice(4, 8))], 0.5, model.st.defN);
+    };
+    coneBlock();
+    let m = bh.mesh();
+    const wall = () => {
+      let d = 0, n = 0;
+      for (const fg of model.mesh.fgrid.values()) {
+        if (fg.surf !== cone.id) continue;
+        for (const id of fg.ids) { const p = [model.mesh.X[3 * id], model.mesh.X[3 * id + 1], model.mesh.X[3 * id + 2]]; d = Math.max(d, V.dist(p, onFrustum(p))); n++; }
+      }
+      return { d, n };
+    };
+    const wk = wall(), dk = bh.surfaceDeviation(), sk = m.hexa + ' / ' + m.nodes;
+    check('E12 cone O-grid mesh: wall nodes on the true cone', m.negative === 0 && wk.n > 0 && wk.d < 1e-9 && dk.max < 1e-9, sk + ' qmin ' + m.qmin.toFixed(3) + ', ' + wk.n + ' wall nodes, max distance to the cone ' + wk.d.toExponential(2) + ', surfaceDeviation ' + dk.max.toExponential(2));
+
+    // the same case without the kernel: nodes sit on the triangles
+    BH.exactKernel = null;
+    freshK(); await bh.importStep('bh_cone.step');
+    check('E12 without the kernel the face is not exact', bh.surfaceInfo('S' + cone.id).exact === false && model.geom.surfaces[cone.id].occ == null);
+    coneBlock();
+    m = bh.mesh();
+    const w0 = wall();
+    check('E12 same mesh size, wall nodes off the cone by the chord error', m.hexa + ' / ' + m.nodes === sk && w0.d > 1e-5, m.hexa + ' / ' + m.nodes + ', max distance to the cone ' + w0.d.toExponential(2));
+
+    // --- kernel against the Magix3D way (BRepExtrema_DistShapeShape between a vertex and the shape)
+    BH.exactKernel = kernel;
+    for (const name of ['bh_cone.step', 'bh_tee.step', 'pipetee.stp']) {
+      freshK(); await bh.importStep(name);
+      const gg = model.geom, sc = V.dist(gg.bbox[0], gg.bbox[1]);
+      const pts = [];
+      for (let i = 0; i < 40; i++) pts.push(around(gg.bbox, 0.1));
+      let df = 0, de = 0, nf = 0, ne = 0, tf = 0, tr = 0, miss = 0;
+      const edges = new Set();
+      for (const q of gg.surfaces) {
+        if (q.occ == null) { miss++; continue; }
+        q.occEdges.forEach(e => edges.add(e));
+        for (const p of pts) {
+          let t = performance.now();
+          const a = occt.ProjectOnFace(q.occ, p[0], p[1], p[2]);
+          tf += performance.now() - t; t = performance.now();
+          const b = occt.ProjectOnFaceReference(q.occ, p[0], p[1], p[2]);
+          tr += performance.now() - t;
+          if (!a || !b) { miss++; continue; }
+          df = Math.max(df, Math.abs(a[3] - b[3])); nf++;
+        }
+      }
+      for (const e of edges) for (const p of pts) {
+        const a = occt.ProjectOnEdge(e, p[0], p[1], p[2]), b = occt.ProjectOnEdgeReference(e, p[0], p[1], p[2]);
+        if (!a || !b) { miss++; continue; }
+        de = Math.max(de, Math.abs(a[3] - b[3])); ne++;
+      }
+      check('E12 ' + name + ': same distance as BRepExtrema_DistShapeShape on every face and edge', miss === 0 && nf > 0 && ne > 0 && df < 1e-7 * sc && de < 1e-7 * sc,
+        gg.surfaces.length + ' faces ' + edges.size + ' edges, ' + nf + ' + ' + ne + ' queries, max difference ' + df.toExponential(2) + ' / ' + de.toExponential(2) + ' (model size ' + sc.toFixed(1) + '), ' +
+        (1000 * tf / nf).toFixed(0) + ' us per face query against ' + (1000 * tr / nf).toFixed(0) + ' us, ' + miss + ' failed');
+      const ex = gg.curves.filter(c => c.exact).length, fm = gg.surfaces.filter(q => q.fit.type === 'mesh').length;
+      log('  ' + name + ': ' + fm + ' of ' + gg.surfaces.length + ' surfaces and ' + ex + ' of ' + gg.curves.length + ' curves projected on the B-Rep; types ' + [...new Set(gg.surfaces.map(q => q.fit.type + '/' + q.occType))].join(' '));
+    }
+    const before = occt.ShapeCount();
+    model.clearGeometry();
+    check('E12 clearing the geometry releases the shapes', before > 0 && occt.ShapeCount() === 0, before + ' -> ' + occt.ShapeCount());
+    BH.exactKernel = null;
+  });
 
   log(fails ? 'RESULT: ' + fails + ' FAILED' : 'RESULT: ALL PASS');
   document.getElementById('out').textContent = out.join('\n');

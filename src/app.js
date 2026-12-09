@@ -169,7 +169,7 @@
         const n = model.N(k), law = st.eLaw[k];
         let ts = BH.lawParams(law, n, law && law.type === 'hyp' ? model.edgeLength(k) : 0);
         if (law && law.from === e.b) ts = ts.map(t => 1 - t).reverse();
-        if (n > 1) np.push(...model.edgeShape(st.verts[e.a].p, st.verts[e.b].p, a, ts.slice(1, n)));
+        if (n > 1) np.push(...model.edgeShape(st.verts[e.a].p, st.verts[e.b].p, a, ts.slice(1, n), true));
       }
     }
     if (ep.length) Gr.te.add(new THREE.LineSegments(bufGeo(ep, ec), M.te));
@@ -350,7 +350,8 @@
   const pstr = p => '(' + p.map(fmt).join(', ') + ')';
   const assocStr = a => !a ? '无' : ({ P: '几何点 P', C: '几何线 C', S: '几何面 S' }[a.t] + a.id);
   const LAWNAME = { uni: '均匀', geo: '等比', bigeo: '双向等比', hyp: '双曲', beta: 'Beta' };
-  const FITNAME = { plane: '平面', cyl: '圆柱面', sphere: '球面', mesh: '自由曲面(三角面投影)' };
+  const FITNAME = { plane: '平面', cyl: '圆柱面', sphere: '球面', mesh: '自由曲面(三角面投影)', exact: '自由曲面(原始几何投影)' };
+  const fitName = s => FITNAME[s.fit.type === 'mesh' && BH.exactKernel && (s.occ != null || (s.partRef && s.partRef.some(x => x.occ != null))) ? 'exact' : s.fit.type];
 
   function infoText() {
     if (!sel.length) return '未选择';
@@ -378,7 +379,7 @@
         nd === 8 ? (model.isComposite(s.id) ? '含复合边 / 复合面（相邻块被单独切过）' : '六面体块') : nd === 6 ? '退化块：三棱柱' : '退化块：四棱锥');
     } else if (s.type === 'gp') L.push('坐标 ' + pstr(g.points[s.id].p));
     else if (s.type === 'gc') { const c = g.curves[s.id]; L.push('类型 ' + ({ line: '直线', circle: '圆/圆弧 r=' + (c.prm ? fmt(c.prm.r) : ''), poly: '一般曲线' }[c.type]) + (c.closed ? '（闭合）' : ''), '长度 ' + fmt(c.length), '相邻面 ' + c.surfs.map(x => 'S' + x).join(' ')); }
-    else if (s.type === 'gs') { const f = g.surfaces[s.id].fit; L.push('类型 ' + FITNAME[f.type] + (f.r ? ' r=' + fmt(f.r) : ''), '三角形 ' + g.surfaces[s.id].tri.length / 9); }
+    else if (s.type === 'gs') { const f = g.surfaces[s.id].fit; L.push('类型 ' + fitName(g.surfaces[s.id]) + (f.r ? ' r=' + fmt(f.r) : ''), '三角形 ' + g.surfaces[s.id].tri.length / 9); }
     else if (s.type === 'gv') { const so = g.solids[s.id]; L.push('文件 ' + so.file, '面 ' + so.surfs.length + ' / 线 ' + so.curves.length + ' / 点 ' + so.points.length, '范围 ' + pstr(so.bbox[0]) + ' ~ ' + pstr(so.bbox[1])); }
     return L.join('\n');
   }
@@ -828,12 +829,18 @@
     if (!occt) {
       log('正在初始化 OpenCascade 内核…');
       occt = await occtimportjs({ wasmBinary: b64ToBytes(window.OCCT_WASM_B64) });
+      const oc = occt, pt = r => (r ? [r[0], r[1], r[2]] : null);
+      // the rebuilt wasm keeps the B-Rep shapes of an import and projects on them (vendor/occt-kernel)
+      if (oc.ProjectOnFace) BH.exactKernel = {
+        projectFace: (id, p) => pt(oc.ProjectOnFace(id, p[0], p[1], p[2])), projectEdge: (id, p) => pt(oc.ProjectOnEdge(id, p[0], p[1], p[2])),
+        release: () => oc.ReleaseShapes(), raw: oc
+      };
     }
     return occt;
   }
   async function importBytes(name, u8, silent, deflection) {
     const oc = await getOcct();
-    const prm = { linearDeflectionType: 'bounding_box_ratio', linearDeflection: deflection > 0 ? +deflection : parseFloat($('inDefl').value), angularDeflection: 0.1 };
+    const prm = { linearDeflectionType: 'bounding_box_ratio', linearDeflection: deflection > 0 ? +deflection : parseFloat($('inDefl').value), angularDeflection: 0.1, keepShapes: true };
     const ext = name.toLowerCase().split('.').pop();
     const res = ext === 'igs' || ext === 'iges' ? oc.ReadIgesFile(u8, prm) : ext === 'brep' ? oc.ReadBrepFile(u8, prm) : oc.ReadStepFile(u8, prm);
     if (!res || !res.success || !res.meshes.length) throw new Error('无法读取 ' + name);
@@ -850,7 +857,7 @@
     if (!silent) {
       setView('fit'); refreshAll();
       const g = model.geom, kinds = {};
-      g.surfaces.forEach(s => { kinds[FITNAME[s.fit.type]] = (kinds[FITNAME[s.fit.type]] || 0) + 1; });
+      g.surfaces.forEach(s => { kinds[fitName(s)] = (kinds[fitName(s)] || 0) + 1; });
       log('导入 ' + name + '：' + (g.solids.length - n0) + ' 个体；曲面 ' + Object.entries(kinds).map(([k, v]) => k + ' ' + v).join('，'));
     }
   }
