@@ -1,1 +1,3 @@
 build/
+models_local/
+out/draft*.bdf
