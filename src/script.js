@@ -33,6 +33,7 @@
     '         bh.setLaw([E],{type:"uni|geo|bigeo|hyp|beta",r,r2,s1,s2,beta},{parallel:true,from:N}) bh.reverseLaw([E])',
     '【网格】 bh.mesh([B]?) bh.smooth(迭代) bh.clearMesh() bh.meshStats() bh.surfaceDeviation()',
     '【导出】 bh.exportBDF(文件名,{E,nu,rho}) bh.exportVTK(文件名)',
+    '         bh.exportMSH(文件名,{scale,bc:{组名:"wall|velocity-inlet|pressure-inlet|mass-flow-inlet|pressure-outlet|outflow|symmetry"}}) bh.exportCGNS(文件名,{scale,bc})',
     '【其他】 bh.undo() bh.redo() bh.print(…) bh.assert(条件,说明)'
   ].join('\n');
 
@@ -503,6 +504,17 @@
       const text = BH.exportVTK(model);
       if (host.download) host.download(name || 'blockhex.vtk', text);
       return { bytes: text.length };
+    });
+    // opts: { scale, bc: { 组名: 边界类型 } }; the boundary zones are the groups of the block faces
+    def('exportMSH', (name, opts) => {
+      const m = BH.cfdMesh(model, opts || {}), text = BH.mshText(m);
+      if (host.download) host.download(name || 'blockhex.msh', text);
+      return Object.assign({ bytes: text.length }, m.summary);
+    });
+    def('exportCGNS', (name, opts) => {
+      const m = BH.cfdMesh(model, opts || {}), data = BH.cgnsBytes(m);
+      if (host.download) host.download(name || 'blockhex.cgns', data);
+      return Object.assign({ bytes: data.length }, m.summary);
     });
     def('undo', () => { if (!model.undo()) throw new Error('没有可撤销的操作'); });
     def('redo', () => { if (!model.redo()) throw new Error('没有可重做的操作'); });

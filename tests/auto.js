@@ -184,6 +184,8 @@
     setv('inQThr', 0.5); A.OPS.opQThr(); gid('inColor').value = 'b'; gid('inColor').dispatchEvent(new Event('change'));
     A.OPS.opVTK(); ok('导出 VTK', A.lastDownload.name === 'blockhex.vtk' && A.lastDownload.text.includes('CELL_TYPES ' + ne));
     A.OPS.opBDF(); ok('导出 BDF', A.lastDownload.text.split('\n').filter(l => l.startsWith('PSOLID')).length >= 1);
+    A.OPS.opMSH(); ok('导出 Fluent MSH', A.lastDownload.name === 'blockhex.msh' && A.lastDownload.text.startsWith('(0 "BlockHex') && /^\(45 \(\d+ wall wall\)\(\)\)$/m.test(A.lastDownload.text) && /个单元.*边界 wall:wall/.test(lastLog()), lastLog());
+    A.OPS.opCGNS(); ok('导出 CGNS', A.lastDownload.name === 'blockhex.cgns' && A.lastDownload.text instanceof Uint8Array && String.fromCharCode.apply(null, A.lastDownload.text.subarray(4, 32)) === 'ADF Database Version A02011>', lastLog());
     const sess = JSON.stringify(Object.assign(m.toJSON(), { hidden: [] })), nb0 = nB(), nv0 = nV();
     m.loadState({ verts: {}, blocks: {}, eN: {}, eLaw: {}, eA: {}, fA: {}, nv: 1, nb: 1, defN: 10 }); A.refreshAll();
     await A.loadSession(sess);
@@ -251,6 +253,15 @@
     const sum = mesh => { let s = 0; for (let i = 0; i < mesh.X.length; i++) s += mesh.X[i] * ((i % 7) + 1); return mesh.nn + '/' + mesh.ne + '/' + s.toPrecision(12); };
     const bdf = A.lastDownload;
     if (prm.bdf && bdf) { const p2 = document.createElement('pre'); p2.id = 'bdf'; p2.style.display = 'none'; p2.textContent = bdf.name + '\n' + bdf.text; document.body.appendChild(p2); }
+    if (m.mesh && prm.cfd) {
+      // for tests/check_cfd.sh: the Fluent mesh and the CGNS file of the mesh, read there by independent tools
+      const c = BH.cfdMesh(m, {}), u8 = BH.cgnsBytes(c), p3 = document.createElement('pre');
+      let b = ''; for (let i = 0; i < u8.length; i += 0x8000) b += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+      p3.id = 'cfd'; p3.style.display = 'none';
+      p3.textContent = JSON.stringify({ [name.replace(/\.js$/, '')]: { msh: BH.mshText(c), cgns: btoa(b), cells: c.summary.cells, nodes: c.summary.nodes, faces: c.summary.faces, boundaries: c.summary.boundaries.length } });
+      document.body.appendChild(p3);
+      say('CFD ' + JSON.stringify(c.summary));
+    }
     if (m.mesh && prm.neg) {
       const cnt = {};
       for (let e = 0; e < m.mesh.ne; e++) if (m.mesh.quality[e] <= 0) { const b = m.mesh.hexBlock[e]; cnt[b] = (cnt[b] || 0) + 1; }

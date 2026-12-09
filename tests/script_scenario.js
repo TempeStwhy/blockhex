@@ -9,6 +9,15 @@
     const sum = mesh => { let s = 0; for (let i = 0; i < mesh.X.length; i++) s += mesh.X[i] * ((i % 7) + 1); return mesh.nn + '/' + mesh.ne + '/' + s.toPrecision(12); };
     const bdf = A.lastDownload;
     if (prm.bdf && bdf) { const p2 = document.createElement('pre'); p2.id = 'bdf'; p2.style.display = 'none'; p2.textContent = bdf.name + '\n' + bdf.text; document.body.appendChild(p2); }
+    if (m.mesh && prm.cfd) {
+      // for tests/check_cfd.sh: the Fluent mesh and the CGNS file of the mesh, read there by independent tools
+      const c = BH.cfdMesh(m, {}), u8 = BH.cgnsBytes(c), p3 = document.createElement('pre');
+      let b = ''; for (let i = 0; i < u8.length; i += 0x8000) b += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+      p3.id = 'cfd'; p3.style.display = 'none';
+      p3.textContent = JSON.stringify({ [name.replace(/\.js$/, '')]: { msh: BH.mshText(c), cgns: btoa(b), cells: c.summary.cells, nodes: c.summary.nodes, faces: c.summary.faces, boundaries: c.summary.boundaries.length } });
+      document.body.appendChild(p3);
+      say('CFD ' + JSON.stringify(c.summary));
+    }
     if (m.mesh && prm.neg) {
       const cnt = {};
       for (let e = 0; e < m.mesh.ne; e++) if (m.mesh.quality[e] <= 0) { const b = m.mesh.hexBlock[e]; cnt[b] = (cnt[b] || 0) + 1; }

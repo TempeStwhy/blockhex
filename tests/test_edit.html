@@ -354,6 +354,119 @@
     BH.exactKernel = null;
   });
 
+  // ---- CFD export (Fluent .msh / CGNS): the files are read back here; tests/check_cfd.sh feeds them to cgnscheck and OpenFOAM
+  const cfdDump = {};
+  // reads a Fluent mesh back: every cell must be closed and have a positive volume with the normal of a face pointing into c0
+  const mshRead = text => {
+    const X = [], faces = [], zones = {}, heads = [];
+    let nCells = 0, mode = null, ft = 0, zid = 0;
+    for (const line of text.split('\n')) {
+      let mt;
+      if ((mt = line.match(/^\((\d+) \(([0-9a-f ]+)\)(\()?(\))?$/))) {
+        const h = mt[2].split(' ').map(x => parseInt(x, 16)), id = +mt[1];
+        heads.push([id].concat(h));
+        if (id === 12 && h[0] === 0) nCells = h[2];
+        mode = mt[3] && h[0] ? id : null; ft = h[4]; zid = h[0];
+        if (id === 13 && h[0]) zones[zid] = { bc: h[3], n: 0 };
+      } else if ((mt = line.match(/^\(45 \((\d+) (\S+) (\S+)\)\(\)\)$/))) { zones[+mt[1]] = Object.assign(zones[+mt[1]] || {}, { type: mt[2], name: mt[3] }); }
+      else if (line === '))') mode = null;
+      else if (mode === 10) X.push(line.split(' ').map(Number));
+      else if (mode === 13) {
+        const t = line.split(' ').map(x => parseInt(x, 16)), k = ft || t.shift();
+        faces.push({ n: t.slice(0, k).map(x => x - 1), c0: t[k], c1: t[k + 1], zone: zid }); zones[zid].n++;
+      }
+    }
+    const S = Array.from({ length: nCells + 1 }, () => [0, 0, 0]), vol = new Float64Array(nCells + 1);
+    let boundary = 0;
+    for (const f of faces) {
+      const P = f.n.map(n => X[n]), c = V.mean(P);
+      let A = [0, 0, 0];
+      for (let i = 0; i < P.length; i++) A = V.add(A, V.mul(V.cross(V.sub(P[i], c), V.sub(P[(i + 1) % P.length], c)), 0.5));
+      // A points into c0 = out of c1
+      for (const [cell, s] of [[f.c0, -1], [f.c1, 1]]) if (cell) { S[cell] = V.add(S[cell], V.mul(A, s)); vol[cell] += s * V.dot(A, c) / 3; }
+      if (!f.c1) boundary++;
+    }
+    let open = 0, vmin = Infinity, vsum = 0;
+    for (let c = 1; c <= nCells; c++) { open = Math.max(open, V.len(S[c])); vmin = Math.min(vmin, vol[c]); vsum += vol[c]; }
+    return { nodes: X.length, cells: nCells, faces: faces.length, boundary, open, vmin, vsum, zones, heads };
+  };
+  // walks the node tree of an ADF file
+  const adfRead = u8 => {
+    const str = (at, n) => String.fromCharCode.apply(null, u8.subarray(at, at + n)), ptr = at => parseInt(str(at, 8), 16) * 4096 + parseInt(str(at + 8, 4), 16);
+    const node = at => {
+      if (str(at, 4) !== 'NoDe' || str(at + 242, 4) !== 'TaiL') throw new Error('bad node header at ' + at);
+      const n = { name: str(at + 4, 32).trim(), label: str(at + 36, 32).trim(), type: str(at + 96, 32).trim(), dims: [], kids: [] };
+      const nk = parseInt(str(at + 68, 8), 16), nd = parseInt(str(at + 128, 2), 16), tab = ptr(at + 84);
+      for (let i = 0; i < nd; i++) n.dims.push(parseInt(str(at + 130 + 8 * i, 8), 16));
+      if (parseInt(str(at + 226, 4), 16)) {
+        const d = ptr(at + 230), end = ptr(d + 4);
+        if (str(d, 4) !== 'DaTa' || str(end, 4) !== 'dEnD') throw new Error('bad data chunk of ' + n.name);
+        const b = u8.slice(d + 16, end);
+        n.data = n.type === 'I4' ? Array.from(new Int32Array(b.buffer)) : n.type === 'R8' ? new Float64Array(b.buffer) : n.type === 'C1' ? str(d + 16, end - d - 16) : b;
+      }
+      if (nk) {
+        if (str(tab, 4) !== 'SNTb' || str(ptr(tab + 4), 4) !== 'snTE') throw new Error('bad sub-node table of ' + n.name);
+        for (let i = 0; i < nk; i++) { const k = node(ptr(tab + 16 + 44 * i + 32)); if (k.name !== str(tab + 16 + 44 * i, 32).trim()) throw new Error('name mismatch ' + k.name); n.kids.push(k); }
+      }
+      return n;
+    };
+    if (ptr(146) !== u8.length - 1) throw new Error('end-of-file pointer ' + ptr(146) + ' vs ' + u8.length);
+    return node(ptr(134));
+  };
+  const b64enc = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+  const cfdCase = (name, opts, volume) => {
+    const m = BH.cfdMesh(model, opts), msh = BH.mshText(m), cg = BH.cgnsBytes(m), r = mshRead(msh), s = m.summary;
+    cfdDump[name] = { msh, cgns: b64enc(cg), cells: s.cells, nodes: s.nodes, faces: s.faces, boundaries: s.boundaries.length };
+    const k = model.mesh.ne;
+    check(name + ' msh: counts', r.nodes === s.nodes && r.cells === k && r.faces === s.faces && r.boundary === s.boundaryFaces && 4 * s.hexa + 5 * s.penta + 5 * s.pyram + 2 * s.hexa === 2 * s.interiorFaces + s.boundaryFaces,
+      r.nodes + ' nodes ' + r.cells + ' cells ' + r.faces + ' faces ' + r.boundary + ' boundary');
+    check(name + ' msh: every cell closed, positive volume, total volume', r.open < 1e-12 && r.vmin > 0 && Math.abs(r.vsum - volume) < 1e-9 * Math.max(1, volume), 'open ' + r.open.toExponential(1) + ' vmin ' + r.vmin.toExponential(3) + ' vol ' + r.vsum);
+    const t = adfRead(cg), base = t.kids.find(x => x.label === 'CGNSBase_t'), zone = base.kids[0];
+    const secs = zone.kids.filter(x => x.label === 'Elements_t'), per = { 5: 3, 7: 4, 12: 5, 14: 6, 17: 8 };
+    let next = 1, okSec = true, vol = 0;
+    for (const e of secs) {
+      const rg = e.kids.find(x => x.name === 'ElementRange').data, cn = e.kids.find(x => x.name === 'ElementConnectivity').data;
+      okSec = okSec && rg[0] === next && cn.length === (rg[1] - rg[0] + 1) * per[e.data[0]] && cn.every(n => n >= 1 && n <= s.nodes);
+      next = rg[1] + 1;
+      if (e.data[0] >= 12) vol += rg[1] - rg[0] + 1;
+    }
+    const bcs = zone.kids.find(x => x.label === 'ZoneBC_t').kids;
+    check(name + ' cgns: tree', t.kids[0].label === 'CGNSLibraryVersion_t' && base.data.join() === '3,3' && zone.data.join() === s.nodes + ',' + k + ',0' && zone.kids[0].data === 'Unstructured' &&
+      zone.kids[1].kids.length === 3 && zone.kids[1].kids[0].data.length === s.nodes, zone.data.join());
+    check(name + ' cgns: sections and boundary conditions', okSec && vol === k && next - 1 === k + s.boundaryFaces && bcs.length === s.boundaries.length &&
+      bcs.every((b, i) => b.name === s.boundaries[i].name && b.data === BH.CFD_BC[s.boundaries[i].type][1] && b.kids[0].data[1] - b.kids[0].data[0] + 1 === s.boundaries[i].faces),
+      secs.map(e => e.name + ':' + e.data[0]).join(' ') + ' | ' + bcs.map(b => b.name + '=' + b.data).join(' '));
+    return { m, r, s };
+  };
+
+  await sec('E13 CFD export', () => {
+    fresh(); bh.block([0, 0, 0], [2, 1, 1], 'water'); bh.setDefaultN(4);
+    bh.split(bh.edgeAt([1, 0, 0]), 0.5);
+    bh.setGroup([bh.blockAt([1.5, .5, .5])], '出口段');
+    bh.setGroup([bh.faceAt([0, .5, .5])], 'inlet'); bh.setGroup([bh.faceAt([2, .5, .5])], 'outlet_1');
+    bh.setGroup([bh.faceAt([.5, .5, 0]), bh.faceAt([1.5, .5, 0])], '对称面'); bh.setGroup([bh.faceAt([1, .5, .5])], 'mid');
+    bh.mesh();
+    const a = cfdCase('E13 box', { scale: 0.001 }, 2e-9), z = a.s.boundaries.map(b => b.name + ':' + b.type + ':' + b.faces).join(' ');
+    check('E13 cell zones from the block groups, ASCII names', a.s.cellZones.map(c => c.name + ':' + c.cells).join(' ') === 'water:' + a.s.cells / 2 + ' fluid:' + a.s.cells / 2, JSON.stringify(a.s.cellZones));
+    check('E13 boundary zones from the face groups, interior group ignored, rest is wall', /^inlet:velocity-inlet:\d+ outlet_1:pressure-outlet:\d+ boundary:symmetry:\d+ wall:wall:\d+$/.test(z) && a.s.boundaries[0].faces === a.s.boundaries[1].faces, z);
+    check('E13 symmetry = 2 block faces, walls = the other 6', a.s.boundaries[2].faces * 3 === a.s.boundaries[3].faces && a.s.boundaryFaces === 32 + a.s.boundaries[2].faces * 4, z);
+    check('E13 msh zone records', Object.values(a.r.zones).map(q => q.type + ' ' + q.name).join('|') === 'fluid water|fluid fluid|interior interior-water|velocity-inlet inlet|pressure-outlet outlet_1|symmetry boundary|wall wall' &&
+      Object.values(a.r.zones).filter(q => q.bc).map(q => q.bc).join() === '2,10,5,7,3', JSON.stringify(a.r.zones));
+    const b = BH.cfdMesh(model, { bc: { inlet: 'mass-flow-inlet' } }).summary.boundaries[0];
+    check('E13 boundary type override, unknown type refused', b.type === 'mass-flow-inlet' && /不认识的边界类型/.test(throws(() => BH.cfdMesh(model, { bc: { inlet: 'foo' } }))) && /正数/.test(throws(() => BH.cfdMesh(model, { scale: 0 }))));
+    const r = bh.exportMSH('x.msh'), c = bh.exportCGNS('x.cgns');
+    check('E13 script API', r.cells === model.mesh.ne && r.bytes > 1000 && c.bytes > 1000 && c.boundaries.length === 4, r.bytes + ' / ' + c.bytes);
+
+    fresh(); bh.block([0, 0, 0], [1, 1, 1]); bh.setDefaultN(4); bh.fuseEdges('E1-5', 'E2-6'); bh.mesh();
+    const p = cfdCase('E13 prism', {}, 0.5);
+    check('E13 prism: wedge cells and triangular faces', p.s.penta === 16 && p.s.hexa === 48 && /^\(12 \(2 1 40 1 0\)\($/m.test(BH.mshText(p.m)) && /^\(13 \(\w+ \w+ \w+ 3 0\)\($/m.test(BH.mshText(p.m)), JSON.stringify(p.s.boundaries));
+    fresh(); bh.block([0, 0, 0], [1, 1, 1]); bh.setDefaultN(4); bh.mergeVertices('N1', ['N2', 'N3', 'N4']); bh.mesh();
+    const y = cfdCase('E13 pyramid', {}, 1 / 3);
+    check('E13 pyramid cells', y.s.pyram === 16 && y.s.hexa === 48, JSON.stringify(y.s));
+    check('E13 no mesh refused', /请先生成网格/.test(throws(() => { fresh(); BH.exportMSH(model); })));
+  });
+  if (/dump/.test(location.hash)) { const p = document.createElement('pre'); p.id = 'cfd'; p.style.display = 'none'; p.textContent = JSON.stringify(cfdDump); document.body.appendChild(p); }
+
   log(fails ? 'RESULT: ' + fails + ' FAILED' : 'RESULT: ALL PASS');
   document.getElementById('out').textContent = out.join('\n');
   document.title = 'DONE';

@@ -42,10 +42,20 @@ for (const s of bh.surfaces({ type: 'cyl', axis: 'y' })) {
 bh.setSize(12);
 bh.ogrid(bh.blocks(), bh.boundaryFaces(isEnd), 0.55, 4);
 
+// 流体边界：端面按组名导出为进口 / 出口，没有分组的外表面在导出时自动归为壁面
+bh.setGroup(bh.boundaryFaces(c => Math.abs(c[2] - z0) < 1e-6), 'inlet_main');
+bh.setGroup(bh.boundaryFaces(c => Math.abs(c[1] - yTop) < 1e-6), 'inlet_branch');
+bh.setGroup(bh.boundaryFaces(c => Math.abs(c[2] - z1) < 1e-6), 'outlet');
+
 const m = bh.mesh();
 const dev = bh.surfaceDeviation();
 bh.print('块 ' + bh.counts().blocks + '，六面体 ' + m.hexa + '，节点 ' + m.nodes + '，最小质量 ' + m.qmin.toFixed(3) + '，平均 ' + m.qavg.toFixed(3) + '，负体积 ' + m.negative);
 bh.print('壁面节点到圆柱面最大偏差 ' + dev.max.toExponential(2) + '（' + dev.nodes + ' 个节点，主管半径 50）');
+// 模型单位是 mm，Fluent 按 m 读取，所以乘 0.001
+const cfd = bh.exportMSH('pipetee.msh', { scale: 0.001 });
+bh.exportCGNS('pipetee.cgns', { scale: 0.001 });
+bh.print('流体网格边界：' + cfd.boundaries.map(b => b.name + ' ' + b.type + ' ' + b.faces + ' 个面').join('，'));
 bh.exportBDF('pipetee.bdf');
+bh.assert(cfd.boundaries.length === 4 && cfd.boundaries.every(b => b.faces > 0), '3 个进出口加壁面');
 bh.assert(m.negative === 0, '没有负体积单元');
 bh.assert(dev.max < 1e-2, '壁面节点在圆柱面上（偏差 < 0.01）');
