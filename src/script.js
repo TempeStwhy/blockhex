@@ -245,14 +245,17 @@
       return { nodes: mesh.nn, hexa: mesh.ne, quads: mesh.nq || 0, qmin: mesh.qmin, qavg: mesh.qavg, negative: mesh.nneg, blocks: Object.keys(mesh.blockInfo).length };
     }
     bh.meshStats = () => { if (!model.mesh) throw new Error('请先生成网格'); return statsOf(model.mesh); };
-    // largest distance between boundary mesh nodes and the surface their block face is associated with
+    // largest distance between boundary mesh nodes and the surface their block face is associated with.
+    // exact: every one of those surfaces was measured as the original geometry (analytic form or B-Rep);
+    // false when a free-form surface could only be measured on its tessellation (no geometry kernel)
     bh.surfaceDeviation = () => {
       const mesh = model.mesh;
       if (!mesh) throw new Error('请先生成网格');
-      let dev = 0, n = 0;
+      let dev = 0, n = 0, exact = true;
       for (const g of mesh.fgrid.values()) {
         if (g.surf == null) continue;
         const s = model.geom.surfaces[g.surf], f = s.fit;
+        if (!surfInfo(s).exact) exact = false;
         for (const id of g.ids) {
           const p = [mesh.X[3 * id], mesh.X[3 * id + 1], mesh.X[3 * id + 2]];
           let d;
@@ -264,7 +267,7 @@
           n++;
         }
       }
-      return { max: dev, nodes: n };
+      return { max: dev, nodes: n, exact };
     };
     bh.print = (...a) => { const t = a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' '); if (host.print) host.print(t); return t; };
     bh.assert = (cond, msg) => { if (!cond) throw new Error('检查未通过：' + (msg || '')); bh.print('通过：' + (msg || '')); };

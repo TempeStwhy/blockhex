@@ -259,7 +259,7 @@ pre { margin: 0; white-space: pre-wrap; font: 12px/1.5 Consolas, "Microsoft YaHe
         <div class="row"><button id="opMesh" class="primary">生成六面体网格</button><button id="opMeshClear">清除</button></div>
         <p class="hint">选中块则只划分所选块。算法同 Magix3D：边按曲线参数布点 → 面超限插值后投影 → 块三维超限插值。</p>
         <div class="row"><label>迭代 <input id="inSmooth" value="5"></label><button id="opSmooth">拉普拉斯光顺</button></div>
-        <h4>质量 (缩放雅可比)</h4>
+        <h4>质量 (缩放雅可比) 与贴面误差</h4>
         <pre id="qualText">尚未生成网格</pre>
         <div id="qualHist"></div>
         <div class="row"><label>着色 <select id="inColor"><option value="q">质量</option><option value="b">块</option><option value="n">单色</option></select></label></div>
@@ -3427,14 +3427,17 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
       return { nodes: mesh.nn, hexa: mesh.ne, quads: mesh.nq || 0, qmin: mesh.qmin, qavg: mesh.qavg, negative: mesh.nneg, blocks: Object.keys(mesh.blockInfo).length };
     }
     bh.meshStats = () => { if (!model.mesh) throw new Error('请先生成网格'); return statsOf(model.mesh); };
-    // largest distance between boundary mesh nodes and the surface their block face is associated with
+    // largest distance between boundary mesh nodes and the surface their block face is associated with.
+    // exact: every one of those surfaces was measured as the original geometry (analytic form or B-Rep);
+    // false when a free-form surface could only be measured on its tessellation (no geometry kernel)
     bh.surfaceDeviation = () => {
       const mesh = model.mesh;
       if (!mesh) throw new Error('请先生成网格');
-      let dev = 0, n = 0;
+      let dev = 0, n = 0, exact = true;
       for (const g of mesh.fgrid.values()) {
         if (g.surf == null) continue;
         const s = model.geom.surfaces[g.surf], f = s.fit;
+        if (!surfInfo(s).exact) exact = false;
         for (const id of g.ids) {
           const p = [mesh.X[3 * id], mesh.X[3 * id + 1], mesh.X[3 * id + 2]];
           let d;
@@ -3446,7 +3449,7 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
           n++;
         }
       }
-      return { max: dev, nodes: n };
+      return { max: dev, nodes: n, exact };
     };
     bh.print = (...a) => { const t = a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' '); if (host.print) host.print(t); return t; };
     bh.assert = (cond, msg) => { if (!cond) throw new Error('检查未通过：' + (msg || '')); bh.print('通过：' + (msg || '')); };
@@ -4118,11 +4121,26 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     rebuildHighlight();
   }
 
+  // distance of the boundary nodes to the geometry, measured once per mesh (a smoothed or regenerated mesh is a new object)
+  const devCache = new WeakMap();
+  function deviationText(mesh) {
+    if (!devCache.has(mesh)) {
+      let t;
+      try {
+        const d = api.surfaceDeviation();
+        t = d.nodes ? '到几何面最大距离 ' + (d.max < 1e-12 ? '0' : d.max.toExponential(2)) + '\n  ' + d.nodes + ' 个边界节点，' + (d.exact ? '按原始几何' : '自由曲面按三角网格')
+          : '到几何面最大距离 —（边界面未关联几何面）';
+      } catch (e) { t = '到几何面最大距离 —（' + e.message + '）'; }
+      devCache.set(mesh, t);
+    }
+    return devCache.get(mesh);
+  }
+
   function refreshQuality() {
     const mesh = model.mesh, box = $('qualHist');
     box.textContent = '';
     if (!mesh) { $('qualText').textContent = '尚未生成网格'; return; }
-    $('qualText').textContent = '节点 ' + mesh.nn + '   六面体 ' + mesh.ne + '\n最小 ' + mesh.qmin.toFixed(4) + '   平均 ' + mesh.qavg.toFixed(4) + '\n负体积单元 ' + mesh.nneg;
+    $('qualText').textContent = '节点 ' + mesh.nn + '   六面体 ' + mesh.ne + '\n最小 ' + mesh.qmin.toFixed(4) + '   平均 ' + mesh.qavg.toFixed(4) + '\n负体积单元 ' + mesh.nneg + '\n' + deviationText(mesh);
     const h = BH.qualityHistogram(mesh, 10), mx = Math.max(1, h.neg, ...h.bins);
     const bar = (n, cls, tip) => { const d = document.createElement('div'); d.style.height = Math.max(1, 60 * n / mx) + 'px'; d.className = cls; d.title = tip + '：' + n; box.appendChild(d); };
     bar(h.neg, 'neg', '≤0');

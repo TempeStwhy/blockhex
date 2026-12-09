@@ -262,6 +262,7 @@
       await A.runScript(recd);
       say('REPLAY of ' + recd.split('\n').length + ' recorded lines: ' + (m.mesh && sum(m.mesh) === s1 ? 'IDENTICAL mesh' : 'DIFFERENT') + '  ' + s1 + ' vs ' + (m.mesh ? sum(m.mesh) : 'no mesh'));
     }
+    if (m.mesh) say('QUALITY PANEL ' + document.getElementById('qualText').textContent.split('\n').slice(3).join(' ').replace(/\s+/g, ' '));
     if (m.mesh && prm.curvedev) {
       // mesh nodes of the block edges associated with a geometric curve: largest distance to that curve
       let dev = 0, nn = 0, ne = 0;
@@ -285,6 +286,10 @@
     await A.runScript(window.BH_SCRIPTS[name]);
     const sum = mesh => { let s = 0; for (let i = 0; i < mesh.X.length; i++) s += mesh.X[i] * ((i % 7) + 1); return mesh.nn + '/' + mesh.ne + '/' + s.toPrecision(12); };
     const P = A.play, n = P.steps.length, s1 = sum(m.mesh), st1 = JSON.stringify(m.st);
+    {
+      const qt = document.getElementById('qualText').textContent, d = A.api.surfaceDeviation(), mt = /到几何面最大距离 (\S+)\n\s*(\d+) 个边界节点，(\S+)/.exec(qt);
+      ok('质量面板显示边界节点到几何面的最大距离', !!mt && Math.abs(parseFloat(mt[1]) - d.max) <= 0.01 * d.max + 1e-12 && +mt[2] === d.nodes && d.nodes > 0 && mt[3] === (d.exact ? '按原始几何' : '自由曲面按三角网格'), qt.split('\n').slice(3).join(' ').replace(/\s+/g, ' '));
+    }
     ok('每条录制命令一个快照', n === A.api.recorded.length && !document.getElementById('playbar').hidden, n + ' 步 / ' + A.api.recorded.length + ' 行');
     const rows = [];
     for (let i = 0; i < n; i++) {
