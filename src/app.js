@@ -442,7 +442,7 @@
   const STEPNAME = {
     reset: '清空', clearGeometry: '清空几何', importStep: '导入几何', joinSurfaces: '合并几何面', joinCurves: '合并几何线', blockOnSolid: '在几何体上建块', block: '按范围建块', blockFromVertices: '由 8 个顶点建块',
     extrude: '拉伸面生成块', split: '沿边切分', splitAt: '沿边切分', ogrid: 'O 型切分', deleteBlocks: '删除块', mergeVertices: '合并顶点', glue: '粘合重合顶点',
-    setGroup: '设置分组', moveVertex: '移动顶点', setCoord: '修改顶点坐标', align: '对齐顶点', project: '顶点投影到几何', translate: '平移', rotate: '旋转',
+    setGroup: '设置分组', moveVertex: '移动顶点', moveVertices: '移动一组顶点', setCoord: '修改顶点坐标', align: '对齐顶点', project: '顶点投影到几何', translate: '平移', rotate: '旋转',
     scale: '缩放', mirror: '镜像', associate: '关联几何', unassociate: '取消关联', autoAssocVertices: '顶点自动关联', autoAssocEdges: '边自动关联',
     autoAssocFaces: '面自动关联', autoAssociate: '一键自动关联', setDefaultN: '默认段数', setN: '设置段数', setSize: '按尺寸设段数', setLaw: '设置分布律',
     reverseLaw: '分布反向', fuseEdges: '合并边', fuseFaces: '合并面', insertHole: '插入孔', copyBlocks: '复制块', extractBlocks: '提取块', addToGroup: '加入分组',

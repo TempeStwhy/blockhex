@@ -25,7 +25,7 @@
     '【分组】 bh.setGroup([N/E/F/B],组名) bh.addToGroup(…,组名) bh.removeFromGroup(…,组名) bh.groups()',
     '【二维】 bh.vertex(p或P) bh.edge(N1,N2) bh.edge(C) bh.face([4个N]) bh.face(S,{mode:"structured|free",assoc}) bh.faces2D()',
     '         bh.ogridFaces([F],[排除E],比例,层数) bh.revolve(O型线E或null,"quarter|half|full",比例)',
-    '【顶点】 bh.moveVertex(N,p,投影?) bh.setCoord([N],{x,y,z}) bh.align([N],N1,N2) bh.alignOnSurface(N,点1,点2,S) bh.project([N]?)',
+    '【顶点】 bh.moveVertex(N,p,投影?) bh.moveVertices([N],[p],投影?) bh.setCoord([N],{x,y,z}) bh.align([N],N1,N2) bh.alignOnSurface(N,点1,点2,S) bh.project([N]?)',
     '【变换】 bh.translate([dx,dy,dz],[B或N]?) bh.rotate("z"或[方向],角度,[实体]?,{center}) bh.scale(k,[实体]?,中心?) bh.mirror("x"或[法向],[实体]?,平面上一点?)',
     '【关联】 bh.associate([N/E/F],目标P/C/S,移动=true) bh.unassociate([…])',
     '         bh.autoAssociate(容差,移动) bh.autoAssocVertices(容差,[N]?,移动) bh.autoAssocEdges([E]?) bh.autoAssocFaces([F]?)',
@@ -418,6 +418,14 @@
     }
 
     def('moveVertex', (v, p, project) => { model.moveVertex(vId(v), p, !!project); });
+    // several vertices in one step, each to its own position (Magix3D has no batch form: its setVertexLocation gives
+    // one position to a list; a script that places whole rings of vertices would otherwise record one step per vertex)
+    def('moveVertices', (vs, ps, project) => {
+      const ids = list(vs).map(vId);
+      if (!ids.length) throw new Error('请先选择顶点');
+      if (!Array.isArray(ps) || ps.length !== ids.length || ps.some(p => !Array.isArray(p) || p.length !== 3 || p.some(x => !isFinite(x)))) throw new Error('需要给每个顶点一个坐标 [x,y,z]');
+      model.commit('移动顶点', () => { ids.forEach((id, i) => { const v = model.st.verts[id]; v.p = project && v.a ? model.assocProject(v.a, ps[i]) : ps[i].slice(); }); });
+    });
     def('setCoord', (vs, c) => {
       const ids = list(vs).map(vId), ax = [c.x, c.y, c.z];
       if (!ids.length) throw new Error('请先选择顶点');
