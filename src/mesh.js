@@ -517,4 +517,262 @@
     for (let e = 0; e < mesh.ne; e++) L.push(mesh.quality[e].toFixed(5));
     return L.join('\n') + '\n';
   };
+
+  // ------------------------------------------------------------------ CFD export: ANSYS Fluent .msh and CGNS
+  // Magix3D writes CGNS as one structured zone per block, joined by 1-to-1 interfaces and without boundary
+  // conditions (MeshImplementation::writeCGNS). A flow solver needs named boundary zones, so the export here
+  // deviates from it: a single unstructured zone, the cells grouped by the group of their block and the boundary
+  // faces grouped by the groups of the block faces. Both formats are written from the same face-based mesh.
+  const CFD_FACES = {   // faces of a cell in Nastran / CGNS node order, normals pointing out of the cell
+    hex: [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]],
+    penta: [[0, 2, 1], [3, 4, 5], [0, 1, 4, 3], [1, 2, 5, 4], [2, 0, 3, 5]],
+    pyr: [[0, 3, 2, 1], [0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]]
+  };
+  // boundary type: [Fluent bc-type code, CGNS BCType]
+  BH.CFD_BC = {
+    wall: [3, 'BCWall'], 'velocity-inlet': [10, 'BCInflow'], 'pressure-inlet': [4, 'BCInflow'], 'mass-flow-inlet': [20, 'BCInflow'],
+    'pressure-outlet': [5, 'BCOutflow'], outflow: [36, 'BCOutflow'], symmetry: [7, 'BCSymmetryPlane']
+  };
+  // the type of a boundary is taken from the name of its group; everything else is a wall
+  BH.cfdBCType = function (name) {
+    const s = String(name).toLowerCase();
+    if (/inlet|inflow|进口|入口/.test(s) || /^in([_\-\d]|$)/.test(s)) return 'velocity-inlet';
+    if (/outlet|outflow|出口/.test(s) || /^out([_\-\d]|$)/.test(s)) return 'pressure-outlet';
+    if (/sym|对称/.test(s)) return 'symmetry';
+    return 'wall';
+  };
+
+  // opts: { scale: factor applied to the coordinates (Fluent works in metres), bc: { group name: boundary type } }
+  BH.cfdMesh = function (model, opts) {
+    const mesh = model.mesh, st = model.st;
+    if (!mesh || !mesh.ne) throw new Error('请先生成网格');
+    opts = opts || {};
+    const scale = opts.scale == null || opts.scale === '' ? 1 : +opts.scale;
+    if (!(scale > 0) || !isFinite(scale)) throw new Error('缩放系数必须是正数');
+    for (const bid in mesh.blockInfo) {
+      const r = st.blocks[bid].r;
+      if (r && r.some(x => x !== 1)) throw new Error('块 B' + bid + ' 做了反细化，网格不共形，不能导出为流体网格');
+    }
+    // zone names: ASCII without blanks, unique, at most 32 characters (CGNS)
+    const used = new Set();
+    const zoneName = (raw, fallback) => {
+      let s = String(raw || '').trim().replace(/[^A-Za-z0-9_.\-]/g, '_').slice(0, 26);
+      if (!/[A-Za-z0-9]/.test(s)) s = fallback;
+      let t = s;
+      for (let i = 2; used.has(t.toLowerCase()); i++) t = s + '_' + i;
+      used.add(t.toLowerCase());
+      return t;
+    };
+    // cells, ordered by zone (one zone per block group)
+    const zoneOfBlock = {}, cellZones = [], zi = new Map();
+    for (const bid of Object.keys(mesh.blockInfo).map(Number).sort((a, b) => a - b)) {
+      const g = st.blocks[bid].g || '';
+      if (!zi.has(g)) { zi.set(g, cellZones.length); cellZones.push({ group: g, name: zoneName(g, 'fluid'), first: 0, count: 0 }); }
+      zoneOfBlock[bid] = zi.get(g);
+    }
+    const cells = [], nodeId = new Int32Array(mesh.nn).fill(-1);
+    let nn = 0;
+    cellZones.forEach((z, k) => {
+      z.first = cells.length;
+      for (let e = 0; e < mesh.ne; e++) {
+        if (zoneOfBlock[mesh.hexBlock[e]] !== k) continue;
+        const sh = BH.elemShape(mesh, e);
+        if (!sh) throw new Error('第 ' + (e + 1) + ' 个单元退化成了不支持的形状，无法导出');
+        // only the nodes used by the cells are written (the nodes of free 2D faces are left out)
+        cells.push({ type: sh.type, n: sh.n.map(n => nodeId[n] >= 0 ? nodeId[n] : (nodeId[n] = nn++)) });
+      }
+      z.count = cells.length - z.first;
+    });
+    const X = new Float64Array(3 * nn);
+    for (let n = 0; n < mesh.nn; n++) if (nodeId[n] >= 0) for (let c = 0; c < 3; c++) X[3 * nodeId[n] + c] = mesh.X[3 * n + c] * scale;
+    // faces: c0 is the cell that listed the face first (its nodes turn so that the normal points out of c0)
+    const fkeyOf = q => q.slice().sort((a, b) => a - b).join('_');
+    const fmap = new Map(), faces = [];
+    cells.forEach((c, ci) => {
+      for (const lf of CFD_FACES[c.type]) {
+        const q = lf.map(i => c.n[i]), k = fkeyOf(q), f = fmap.get(k);
+        if (!f) { const nf = { n: q, c0: ci, c1: -1, zone: -1 }; fmap.set(k, nf); faces.push(nf); }
+        else if (f.c1 >= 0) throw new Error('网格里有被 3 个单元共用的面，无法导出');
+        else f.c1 = ci;
+      }
+    });
+    // boundary zones: the groups of the block faces, the rest goes to a default wall
+    const bZones = [], typeOf = raw => {
+      const t = (opts.bc && opts.bc[raw]) || BH.cfdBCType(raw);
+      if (!BH.CFD_BC[t]) throw new Error('不认识的边界类型 ' + t + '（可用：' + Object.keys(BH.CFD_BC).join(' ') + '）');
+      return t;
+    };
+    for (const raw of Object.keys(st.grp || {}).sort()) {
+      let z = null;
+      for (const k of st.grp[raw].f) {
+        const g = mesh.fgrid.get(k);
+        if (!g) continue;
+        const M = g.n1 + 1;
+        for (let j = 0; j < g.n2; j++) for (let i = 0; i < g.n1; i++) {
+          const q = [...new Set([g.ids[i + M * j], g.ids[i + 1 + M * j], g.ids[i + 1 + M * (j + 1)], g.ids[i + M * (j + 1)]].map(n => nodeId[n]))];
+          const f = q.length >= 3 && !q.includes(-1) ? fmap.get(fkeyOf(q)) : null;
+          if (!f || f.c1 >= 0 || f.zone >= 0) continue;
+          if (!z) { z = { group: raw, name: zoneName(raw, 'boundary'), type: typeOf(raw), faces: [] }; bZones.push(z); }
+          f.zone = bZones.indexOf(z); z.faces.push(f);
+        }
+      }
+    }
+    const interior = [], rest = [];
+    for (const f of faces) if (f.c1 >= 0) interior.push(f); else if (f.zone < 0) rest.push(f);
+    if (rest.length) {
+      const z = { group: '', name: zoneName('wall', 'wall'), type: 'wall', faces: rest };
+      rest.forEach(f => { f.zone = bZones.length; });
+      bZones.push(z);
+    }
+    const cnt = { hex: 0, penta: 0, pyr: 0 };
+    cells.forEach(c => cnt[c.type]++);
+    return {
+      X, nn, cells, cellZones, interior, bZones, scale,
+      summary: {
+        nodes: nn, cells: cells.length, hexa: cnt.hex, penta: cnt.penta, pyram: cnt.pyr,
+        faces: faces.length, interiorFaces: interior.length, boundaryFaces: faces.length - interior.length,
+        cellZones: cellZones.map(z => ({ name: z.name, cells: z.count })),
+        boundaries: bZones.map(z => ({ name: z.name, type: z.type, faces: z.faces.length }))
+      }
+    };
+  };
+
+  // ANSYS Fluent mesh file (ASCII). Indices are hexadecimal; a face is "nodes c0 c1" where the right-hand normal
+  // of the node order points into c0, so a boundary face (c1 = 0) is listed with its normal pointing into the domain.
+  BH.mshText = function (m) {
+    const hx = v => v.toString(16), L = [];
+    const nFaces = m.interior.length + m.bZones.reduce((a, z) => a + z.faces.length, 0);
+    L.push('(0 "BlockHex mesh for ANSYS Fluent")', '(2 3)');
+    L.push('(10 (0 1 ' + hx(m.nn) + ' 0 3))', '(13 (0 1 ' + hx(nFaces) + ' 0 0))', '(12 (0 1 ' + hx(m.cells.length) + ' 0 0))');
+    L.push('(10 (1 1 ' + hx(m.nn) + ' 1 3)(');
+    for (let n = 0; n < m.nn; n++) L.push(m.X[3 * n].toExponential(15) + ' ' + m.X[3 * n + 1].toExponential(15) + ' ' + m.X[3 * n + 2].toExponential(15));
+    L.push('))');
+    const names = [], CT = { hex: 4, pyr: 5, penta: 6 };
+    let zid = 1;
+    for (const z of m.cellZones) {
+      const cs = m.cells.slice(z.first, z.first + z.count), same = cs.every(c => c.type === cs[0].type);
+      zid++;
+      if (same) L.push('(12 (' + hx(zid) + ' ' + hx(z.first + 1) + ' ' + hx(z.first + z.count) + ' 1 ' + CT[cs[0].type] + '))');
+      else {
+        L.push('(12 (' + hx(zid) + ' ' + hx(z.first + 1) + ' ' + hx(z.first + z.count) + ' 1 0)(');
+        for (let i = 0; i < cs.length; i += 20) L.push(cs.slice(i, i + 20).map(c => CT[c.type]).join(' '));
+        L.push('))');
+      }
+      names.push('(45 (' + zid + ' fluid ' + z.name + ')())');
+    }
+    let first = 1;
+    const section = (fs, code, line) => {
+      const k = fs[0].n.length, ft = fs.every(f => f.n.length === k) ? k : 0;
+      zid++;
+      L.push('(13 (' + hx(zid) + ' ' + hx(first) + ' ' + hx(first + fs.length - 1) + ' ' + hx(code) + ' ' + ft + ')(');
+      for (const f of fs) L.push((ft ? '' : f.n.length + ' ') + line(f));
+      L.push('))');
+      first += fs.length;
+    };
+    if (m.interior.length) {
+      section(m.interior, 2, f => f.n.map(n => hx(n + 1)).join(' ') + ' ' + hx(f.c1 + 1) + ' ' + hx(f.c0 + 1));
+      names.push('(45 (' + zid + ' interior interior-' + m.cellZones[0].name + ')())');
+    }
+    for (const z of m.bZones) {
+      section(z.faces, BH.CFD_BC[z.type][0], f => f.n.slice().reverse().map(n => hx(n + 1)).join(' ') + ' ' + hx(f.c0 + 1) + ' 0');
+      names.push('(45 (' + zid + ' ' + z.type + ' ' + z.name + ')())');
+    }
+    return L.concat(names).join('\n') + '\n';
+  };
+
+  // ADF file (the classic CGNS container) of a tree of nodes { name, label, type, dims, data: Uint8Array, kids }.
+  // Layout as written by the CGNS library for "ADF Database Version A02011" (ADF_internals.c): ASCII-hex disk
+  // pointers (block of 4096 bytes, offset), every node has one sub-node table and at most one data chunk.
+  function adfFile(root) {
+    const BLK = 4096, NODE = 246;
+    let pos = 186 + 80 + NODE;                   // file header, free-chunk table, root node
+    root.at = 186 + 80;
+    const lay = n => {
+      n.kids = n.kids || [];
+      if (n.kids.length) { n.tab = pos; pos += 20 + 44 * n.kids.length; }
+      if (n.data && n.data.length) { n.dat = pos; pos += 20 + n.data.length; }
+      for (const k of n.kids) { k.at = pos; pos += NODE; }
+      n.kids.forEach(lay);
+    };
+    lay(root);
+    const out = new Uint8Array(pos);
+    const put = (at, s) => { for (let i = 0; i < s.length; i++) out[at + i] = s.charCodeAt(i) & 255; return at + s.length; };
+    const hexn = (v, w) => v.toString(16).toUpperCase().padStart(w, '0');
+    const ptr = p => p == null ? '000000001000' : hexn(Math.floor(p / BLK), 8) + hexn(p % BLK, 4);
+    const fix = (s, w) => { if (s.length > w) throw new Error('CGNS 名称超过 ' + w + ' 个字符：' + s); return s.padEnd(w); };
+    const d = new Date(), p2 = v => String(v).padStart(2, '0');
+    const date = fix(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()] + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()] + ' ' +
+      String(d.getDate()).padStart(2) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds()) + ' ' + d.getFullYear(), 28);
+    // little-endian file with the type sizes of IEEE_LITTLE_32: char short int long float double and their pointers
+    put(0, '\xC0\xA8\xA3\xA9ADF Database Version A02011>' + 'AdF0' + date + 'AdF1' + date + 'AdF2' + 'LL' + 'AdF3' +
+      '010204080408' + '040404080404' + 'AdF4' + ptr(root.at) + ptr(pos - 1) + ptr(186) + ptr(null) + 'AdF5');
+    put(186, 'fCbt' + ptr(null).repeat(6) + 'Fcte');
+    const emit = n => {
+      const dims = n.data && n.data.length ? n.dims : [];
+      if (dims.length > 12) throw new Error('ADF: too many dimensions');
+      put(n.at, 'NoDe' + fix(n.name, 32) + fix(n.label, 32) + hexn(n.kids.length, 8) + hexn(n.kids.length, 8) + ptr(n.tab) +
+        fix(dims.length ? n.type : 'MT', 32) + hexn(dims.length, 2) + Array.from({ length: 12 }, (_, i) => hexn(dims[i] || 0, 8)).join('') +
+        hexn(n.dat != null ? 1 : 0, 4) + ptr(n.dat) + 'TaiL');
+      if (n.tab != null) {
+        const end = n.tab + 16 + 44 * n.kids.length;
+        let at = put(n.tab, 'SNTb' + ptr(end));
+        for (const k of n.kids) at = put(at, fix(k.name, 32) + ptr(k.at));
+        put(end, 'snTE');
+      }
+      if (n.dat != null) {
+        const end = n.dat + 16 + n.data.length;
+        put(n.dat, 'DaTa' + ptr(end));
+        out.set(n.data, n.dat + 16);
+        put(end, 'dEnD');
+      }
+      n.kids.forEach(emit);
+    };
+    emit(root);
+    return out;
+  }
+  BH.adfFile = adfFile;
+
+  // CGNS (ADF), one unstructured zone: an element section per cell zone and cell type, followed by a section of
+  // boundary faces per boundary (normals pointing out of the domain) and a BC_t that refers to its element range
+  BH.cgnsBytes = function (m) {
+    const bytes = a => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+    const N = (name, label, kids, type, dims, data) => ({ name, label, kids: kids || [], type, dims, data });
+    const I4 = (name, label, vals, dims, kids) => N(name, label, kids, 'I4', dims || [vals.length], bytes(Int32Array.from(vals)));
+    const C1 = (name, label, s, kids) => N(name, label, kids, 'C1', [s.length], Uint8Array.from(s, c => c.charCodeAt(0)));
+    const coord = c => { const a = new Float64Array(m.nn); for (let n = 0; n < m.nn; n++) a[n] = m.X[3 * n + c]; return N('Coordinate' + 'XYZ'[c], 'DataArray_t', [], 'R8', [m.nn], bytes(a)); };
+    const ET = { tri: 5, quad: 7, pyr: 12, penta: 14, hex: 17 }, SUF = { hex: '', penta: '_wedge', pyr: '_pyr', quad: '', tri: '_tri' };
+    const sections = [], bcs = [];
+    let next = 1;
+    const section = (name, type, conn, count) => {
+      sections.push(I4(name, 'Elements_t', [ET[type], 0], [2], [I4('ElementRange', 'IndexRange_t', [next, next + count - 1]), I4('ElementConnectivity', 'DataArray_t', conn)]));
+      next += count;
+    };
+    for (const z of m.cellZones) for (const type of ['hex', 'penta', 'pyr']) {
+      const conn = [];
+      let count = 0;
+      for (let i = z.first; i < z.first + z.count; i++) if (m.cells[i].type === type) { count++; for (const n of m.cells[i].n) conn.push(n + 1); }
+      if (count) section(z.name + SUF[type], type, conn, count);
+    }
+    for (const z of m.bZones) {
+      const start = next;
+      for (const type of ['quad', 'tri']) {
+        const k = type === 'quad' ? 4 : 3, conn = [];
+        let count = 0;
+        for (const f of z.faces) if (f.n.length === k) { count++; for (const n of f.n) conn.push(n + 1); }
+        if (count) section(z.name + SUF[type], type, conn, count);
+      }
+      bcs.push(C1(z.name, 'BC_t', BH.CFD_BC[z.type][1], [I4('PointRange', 'IndexRange_t', [start, next - 1], [1, 2]), C1('GridLocation', 'GridLocation_t', 'FaceCenter')]));
+    }
+    const zone = I4('blockhex', 'Zone_t', [m.nn, m.cells.length, 0], [1, 3], [
+      C1('ZoneType', 'ZoneType_t', 'Unstructured'),
+      N('GridCoordinates', 'GridCoordinates_t', [coord(0), coord(1), coord(2)])
+    ].concat(sections, [N('ZoneBC', 'ZoneBC_t', bcs)]));
+    return adfFile(N('ADF MotherNode', 'Root Node of ADF File', [
+      N('CGNSLibraryVersion', 'CGNSLibraryVersion_t', [], 'R4', [1], bytes(Float32Array.of(3.1))),
+      I4('Base', 'CGNSBase_t', [3, 3], [2], [zone])
+    ]));
+  };
+
+  BH.exportMSH = (model, opts) => BH.mshText(BH.cfdMesh(model, opts));
+  BH.exportCGNS = (model, opts) => BH.cgnsBytes(BH.cfdMesh(model, opts));
 })(typeof window !== 'undefined' ? window : globalThis);

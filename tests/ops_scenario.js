@@ -67,6 +67,8 @@
     setv('inQThr', 0.5); A.OPS.opQThr(); gid('inColor').value = 'b'; gid('inColor').dispatchEvent(new Event('change'));
     A.OPS.opVTK(); ok('导出 VTK', A.lastDownload.name === 'blockhex.vtk' && A.lastDownload.text.includes('CELL_TYPES ' + ne));
     A.OPS.opBDF(); ok('导出 BDF', A.lastDownload.text.split('\n').filter(l => l.startsWith('PSOLID')).length >= 1);
+    A.OPS.opMSH(); ok('导出 Fluent MSH', A.lastDownload.name === 'blockhex.msh' && A.lastDownload.text.startsWith('(0 "BlockHex') && /^\(45 \(\d+ wall wall\)\(\)\)$/m.test(A.lastDownload.text) && /个单元.*边界 wall:wall/.test(lastLog()), lastLog());
+    A.OPS.opCGNS(); ok('导出 CGNS', A.lastDownload.name === 'blockhex.cgns' && A.lastDownload.text instanceof Uint8Array && String.fromCharCode.apply(null, A.lastDownload.text.subarray(4, 32)) === 'ADF Database Version A02011>', lastLog());
     const sess = JSON.stringify(Object.assign(m.toJSON(), { hidden: [] })), nb0 = nB(), nv0 = nV();
     m.loadState({ verts: {}, blocks: {}, eN: {}, eLaw: {}, eA: {}, fA: {}, nv: 1, nb: 1, defN: 10 }); A.refreshAll();
     await A.loadSession(sess);

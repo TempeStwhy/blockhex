@@ -463,7 +463,7 @@
     autoAssocFaces: '面自动关联', autoAssociate: '一键自动关联', setDefaultN: '默认段数', setN: '设置段数', setSize: '按尺寸设段数', setLaw: '设置分布律',
     reverseLaw: '分布反向', fuseEdges: '合并边', fuseFaces: '合并面', insertHole: '插入孔', copyBlocks: '复制块', extractBlocks: '提取块', addToGroup: '加入分组',
     removeFromGroup: '移出分组', alignOnSurface: '对齐到几何面', splitEdgeOnly: '只切边', extendSplit: '延伸切分', fuseBlocks: '合并两个块', joinEdges: '接合边', unrefine: '反细化块',
-    vertex: '创建顶点', edge: '创建边', face: '创建二维面', ogridFaces: '面 O 型切分', revolve: '旋转生成块', deleteEntities: '删除拓扑实体', mesh: '生成网格', smooth: '光顺', clearMesh: '清除网格', exportBDF: '导出 BDF', exportVTK: '导出 VTK', undo: '撤销', redo: '重做', session: '打开会话'
+    vertex: '创建顶点', edge: '创建边', face: '创建二维面', ogridFaces: '面 O 型切分', revolve: '旋转生成块', deleteEntities: '删除拓扑实体', mesh: '生成网格', smooth: '光顺', clearMesh: '清除网格', exportBDF: '导出 BDF', exportVTK: '导出 VTK', exportMSH: '导出 Fluent MSH', exportCGNS: '导出 CGNS', undo: '撤销', redo: '重做', session: '打开会话'
   };
   const CREATES = new Set(['blockOnSolid', 'block', 'blockFromVertices', 'extrude', 'copyBlocks', 'extractBlocks', 'revolve']);
   const viewingPast = () => play.steps.length > 0 && play.idx < play.steps.length - 1;
@@ -784,6 +784,8 @@
 
     opBDF: () => run('导出 BDF', () => { const r = api.exportBDF('blockhex.bdf', { E: $('inE').value, nu: $('inNu').value, rho: $('inRho').value }); return r.grid + ' GRID / ' + r.chexa + ' CHEXA' + (r.cpenta ? ' / ' + r.cpenta + ' CPENTA' : '') + (r.cpyram ? ' / ' + r.cpyram + ' CPYRAM' : '') + (r.cquad4 ? ' / ' + r.cquad4 + ' CQUAD4' : ''); }),
     opVTK: () => run('导出 VTK', () => { api.exportVTK('blockhex.vtk'); }),
+    opMSH: () => run('导出 Fluent MSH', () => cfdReport(api.exportMSH('blockhex.msh', { scale: num('inCfdScale', '缩放系数') }))),
+    opCGNS: () => run('导出 CGNS', () => cfdReport(api.exportCGNS('blockhex.cgns', { scale: num('inCfdScale', '缩放系数') }))),
     opSave: () => saveSession(), opOpen: () => $('fileSession').click(),
     opImport: () => $('fileStep').click(),
     opJoinGeom: () => run('合并几何', () => {
@@ -797,6 +799,8 @@
     opClearGeom: () => { if (playbackGuard()) return; api.clearGeometry(); refreshAll(); log('已清空几何，原有的几何关联和撤销记录一并清除'); }
   };
 
+  const cfdReport = r => r.cells + ' 个单元 / ' + r.nodes + ' 个节点 / ' + r.faces + ' 个面；单元区 ' + r.cellZones.map(z => z.name + '(' + z.cells + ')').join(' ') +
+    '；边界 ' + r.boundaries.map(z => z.name + ':' + z.type + '(' + z.faces + ')').join(' ');
   let lastDownload = null;
   function download(name, text) {
     lastDownload = { name, text };

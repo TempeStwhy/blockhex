@@ -200,6 +200,10 @@
         <div class="row"><label>E <input id="inE" value="2.1+5"></label><label>ν <input id="inNu" value="0.3"></label><label>ρ <input id="inRho" value="7.85-9"></label></div>
         <div class="row"><button id="opBDF" class="primary">导出 BDF</button><button id="opVTK">导出 VTK</button></div>
         <p class="hint">GRID* 大字段 + CHEXA；每个分组一个 PSOLID。退化块的单元导出为 CPENTA / CPYRAM，二维面导出为 CQUAD4 + PSHELL，其余分组导出为 SET1。</p>
+        <h4>流体网格（Fluent MSH / CGNS）</h4>
+        <div class="row"><label>缩放系数 <input id="inCfdScale" value="1" title="坐标乘以该系数后写出；模型单位是 mm 而求解器按 m 读取时填 0.001"></label></div>
+        <div class="row"><button id="opMSH" class="primary">导出 MSH</button><button id="opCGNS">导出 CGNS</button></div>
+        <p class="hint">边界区取自块面的分组（“分块”页：选中面，填组名，设为该组），组名含 inlet / outlet / sym 的分别导出为速度进口 / 压力出口 / 对称面，其余和未分组的外表面都是壁面，类型可以在 Fluent 里再改。块的第一个组是单元区。MSH 是 Fluent 的 ASCII 网格（File → Read → Mesh），CGNS 是 ADF 格式的非结构网格（File → Import → CGNS → Mesh）。独立的二维面不导出。</p>
         <h4>会话</h4>
         <div class="row"><button id="opSave">保存会话 (.json)</button><button id="opOpen">打开会话</button></div>
         <p class="hint">会话内含原始几何文件和全部分块、关联、离散设置。</p>
