@@ -1,0 +1,82 @@
+  // ------------------------------------------------------------------ step playback
+  // one snapshot per recorded command; viewing a step loads its snapshot, the last step is the live model
+  const play = { steps: [], idx: -1, active: false, diff: null, timer: null };
+  const STEPNAME = {
+    reset: '清空', clearGeometry: '清空几何', importStep: '导入几何', blockOnSolid: '在几何体上建块', block: '按范围建块', blockFromVertices: '由 8 个顶点建块',
+    extrude: '拉伸面生成块', split: '沿边切分', splitAt: '沿边切分', ogrid: 'O 型切分', deleteBlocks: '删除块', mergeVertices: '合并顶点', glue: '粘合重合顶点',
+    setGroup: '设置分组', moveVertex: '移动顶点', setCoord: '修改顶点坐标', align: '对齐顶点', project: '顶点投影到几何', translate: '平移', rotate: '旋转',
+    scale: '缩放', mirror: '镜像', associate: '关联几何', unassociate: '取消关联', autoAssocVertices: '顶点自动关联', autoAssocEdges: '边自动关联',
+    autoAssocFaces: '面自动关联', autoAssociate: '一键自动关联', setDefaultN: '默认段数', setN: '设置段数', setSize: '按尺寸设段数', setLaw: '设置分布律',
+    reverseLaw: '分布反向', mesh: '生成网格', smooth: '光顺', clearMesh: '清除网格', exportBDF: '导出 BDF', exportVTK: '导出 VTK', undo: '撤销', redo: '重做', session: '打开会话'
+  };
+  const CREATES = new Set(['blockOnSolid', 'block', 'blockFromVertices', 'extrude']);
+  const viewingPast = () => play.steps.length > 0 && play.idx < play.steps.length - 1;
+  function pushStep(line, name) {
+    if (name === 'reset') play.steps.length = 0;
+    play.steps.push({ line, name, st: JSON.stringify(model.st), mesh: model.mesh, nsol: model.geom.solids.length, nb: Object.keys(model.st.blocks).length });
+    play.idx = play.steps.length - 1; play.active = false; play.diff = null;
+    updatePlayBar(true);
+  }
+  function stepDiff(i) {
+    const d = { lines: [], pts: [], quads: [] }, s = play.steps[i];
+    const prev = i > 0 ? JSON.parse(play.steps[i - 1].st) : { verts: {}, blocks: {}, eA: {}, fA: {} };
+    const st = model.st, D = model.derive(), pe = new Set();
+    for (const id in prev.blocks) { const v = prev.blocks[id].v; for (const dir of BH.DIRS) for (const [a, b] of dir) pe.add(ekey(v[a], v[b])); }
+    const same = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);
+    for (const k of D.edges.keys()) if (!pe.has(k) || !same(prev.eA[k], st.eA[k])) d.lines.push(model.edgePolyline(k, 24));
+    for (const id in st.verts) { const a = st.verts[id], b = prev.verts[id]; if (!b || V.dist(a.p, b.p) > 1e-12 || !same(a.a, b.a)) d.pts.push(a.p); }
+    for (const [k, f] of D.faces) if (st.fA[k] != null && prev.fA[k] !== st.fA[k]) d.quads.push(f.loop.map(v => st.verts[v].p));
+    if (CREATES.has(s.name)) for (const id in st.blocks) if (!prev.blocks[id]) for (const f of BH.FACES) d.quads.push(f.map(q => st.verts[st.blocks[id].v[q]].p));
+    return d;
+  }
+  function showStep(i) {
+    if (!play.steps.length) return;
+    i = Math.max(0, Math.min(play.steps.length - 1, i | 0));
+    const s = play.steps[i];
+    play.idx = i; play.active = true;
+    model.st = JSON.parse(s.st); model._d = null; model.mesh = s.mesh;
+    sel.length = 0;
+    play.diff = stepDiff(i);
+    refreshAll(); updatePlayBar(false);
+  }
+  function stopPlay() { if (play.timer) { clearInterval(play.timer); play.timer = null; $('pbPlay').textContent = '播放'; } }
+  function togglePlay() {
+    if (play.timer) { stopPlay(); return; }
+    if (!play.steps.length) return;
+    if (!viewingPast()) showStep(0);
+    $('pbPlay').textContent = '暂停';
+    play.timer = setInterval(() => { if (viewingPast()) showStep(play.idx + 1); if (!viewingPast()) stopPlay(); }, +$('pbSpeed').value);
+  }
+  function continueFromStep() {
+    if (!viewingPast()) return;
+    stopPlay();
+    play.steps.length = play.idx + 1;
+    api.setRecorded(play.steps.map(s => s.line));
+    model.undoStack = []; model.redoStack = [];
+    play.active = false; play.diff = null;
+    refreshAll(); updatePlayBar(true);
+    log('已从第 ' + (play.idx + 1) + ' 步继续，后面的步骤和撤销记录已丢弃');
+  }
+  function updatePlayBar(rebuildList) {
+    const n = play.steps.length, bar = $('playbar');
+    bar.hidden = n === 0;
+    if (!n) return;
+    const sl = $('pbList');
+    if (rebuildList || sl.options.length !== n) {
+      sl.textContent = '';
+      play.steps.forEach((s, k) => { const o = document.createElement('option'); o.value = k; o.textContent = (k + 1) + '. ' + (STEPNAME[s.name] || s.name); sl.appendChild(o); });
+    }
+    const i = play.idx, s = play.steps[i], nb0 = i > 0 ? play.steps[i - 1].nb : 0;
+    sl.value = i;
+    $('pbSlider').max = n - 1; $('pbSlider').value = i;
+    $('pbInfo').textContent = '第 ' + (i + 1) + ' / ' + n + ' 步　' + (STEPNAME[s.name] || s.name) + (s.nb !== nb0 ? '　块 ' + nb0 + ' → ' + s.nb : '　块 ' + s.nb) + (s.mesh ? '　六面体 ' + s.mesh.ne : '');
+    $('pbLine').textContent = s.line;
+    $('pbCont').disabled = !viewingPast();
+    bar.classList.toggle('past', viewingPast());
+  }
+  function playbackGuard() {
+    if (!viewingPast()) return false;
+    log('正在查看第 ' + (play.idx + 1) + ' 步的回放：先点“末步”回到最新状态，或点“从此步继续”', true);
+    return true;
+  }
+

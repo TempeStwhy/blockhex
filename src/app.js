@@ -1,0 +1,903 @@
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const V = BH.V, ekey = BH.ekey, fkey = BH.fkey, parseKey = BH.parseKey;
+  const model = new BH.Model();
+  let occt = null;
+  const sel = [];
+  const show = { gs: true, gc: true, gp: true, tf: true, te: true, tv: true, en: false, ms: true };
+  const filt = { tv: true, te: true, tf: true, tb: false, gp: false, gc: false, gs: false, gv: false };
+  const FORDER = ['tv', 'te', 'tf', 'tb', 'gp', 'gc', 'gs', 'gv'];
+  const hidden = new Set();
+  const NAME = { tv: '顶点', te: '边', tf: '块面', tb: '块', gp: '几何点', gc: '几何线', gs: '几何面', gv: '几何体' };
+  const PREFIX = { tv: 'N', te: 'E', tf: 'F', tb: 'B', gp: 'P', gc: 'C', gs: 'S', gv: 'V' };
+  const label = s => NAME[s.type] + ' ' + PREFIX[s.type] + String(s.id).replace(/_/g, '-');
+  const view = { clipAxis: -1, clip: 0.5, qthr: 1, color: 'q' };
+
+  // ------------------------------------------------------------------ log / status
+  function log(msg, err) {
+    const d = document.createElement('div');
+    d.textContent = msg; if (err) d.className = 'err';
+    $('log').prepend(d);
+    const st = $('status');
+    st.className = err ? 'err' : '';
+    st.textContent = (err ? '错误：' : '') + msg + '    ｜ ' + counts();
+  }
+  function counts() {
+    const g = model.geom, st = model.st;
+    let s = '几何：体 ' + g.solids.length + ' / 面 ' + g.surfaces.length + ' / 线 ' + g.curves.length + ' / 点 ' + g.points.length +
+      '    拓扑：块 ' + Object.keys(st.blocks).length + ' / 顶点 ' + Object.keys(st.verts).length;
+    if (model.mesh) s += '    网格：节点 ' + model.mesh.nn + ' / 六面体 ' + model.mesh.ne;
+    return s;
+  }
+  window.addEventListener('error', e => log('脚本异常 ' + e.message + ' @' + e.lineno, true));
+
+  // ------------------------------------------------------------------ three.js scene
+  const canvas = $('cv');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(window.devicePixelRatio || 1);
+  const scene = new THREE.Scene();
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 1000);
+  scene.add(new THREE.AmbientLight(0xffffff, 1.6));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+  sun.position.set(0.4, 0.6, 1);
+  camera.add(sun); scene.add(camera);
+  const cam = { target: new THREE.Vector3(0.5, 0.5, 0.5), q: new THREE.Quaternion(), zoom: 1.2, R: 2 };
+  const Gr = {};
+  for (const k of ['gs', 'ms', 'tf', 'gc', 'te', 'en', 'gp', 'tv', 'hl']) { Gr[k] = new THREE.Group(); scene.add(Gr[k]); }
+  let dirty = true;
+  const redraw = () => { dirty = true; };
+  let W = 1, H = 1;
+
+  function updateCamera() {
+    const a = W / H;
+    camera.left = -cam.zoom * a; camera.right = cam.zoom * a; camera.top = cam.zoom; camera.bottom = -cam.zoom;
+    camera.near = cam.R * 0.001; camera.far = cam.R * 80;
+    camera.quaternion.copy(cam.q);
+    camera.position.copy(cam.target).add(new THREE.Vector3(0, 0, 1).applyQuaternion(cam.q).multiplyScalar(cam.R * 40));
+    camera.updateProjectionMatrix(); camera.updateMatrixWorld(true);
+    redraw();
+  }
+  function resize() {
+    const r = $('view').getBoundingClientRect();
+    W = Math.max(50, r.width | 0); H = Math.max(50, r.height | 0);
+    renderer.setSize(W, H, false);
+    updateCamera();
+  }
+  function setView(name) {
+    const eye = { iso: [1, -1.2, 0.8], x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }[name];
+    if (eye) {
+      const up = name === 'z' ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1);
+      const m = new THREE.Matrix4().lookAt(new THREE.Vector3(...eye), new THREE.Vector3(0, 0, 0), up);
+      cam.q.setFromRotationMatrix(m);
+    }
+    if (name === 'fit' || eye) fit();
+    updateCamera();
+  }
+  function sceneBox() {
+    const b = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
+    const grow = p => { for (let k = 0; k < 3; k++) { if (p[k] < b[0][k]) b[0][k] = p[k]; if (p[k] > b[1][k]) b[1][k] = p[k]; } };
+    if (model.geom.bbox && model.geom.solids.length) { grow(model.geom.bbox[0]); grow(model.geom.bbox[1]); }
+    for (const id in model.st.verts) grow(model.st.verts[id].p);
+    if (b[0][0] === Infinity) return [[0, 0, 0], [1, 1, 1]];
+    return b;
+  }
+  function fit() {
+    const b = sceneBox(), d = V.dist(b[0], b[1]) || 1;
+    cam.target.set((b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2, (b[0][2] + b[1][2]) / 2);
+    cam.zoom = d * 0.62; cam.R = d;
+  }
+  function loop() { if (dirty) { dirty = false; renderer.render(scene, camera); } requestAnimationFrame(loop); }
+
+  function clearGroup(g) {
+    for (const c of g.children.slice()) {
+      g.remove(c);
+      if (!c.userData.shared) { c.geometry.dispose(); }
+      if (c.userData.ownMat) c.material.dispose();
+    }
+  }
+  const f32 = list => { const a = new Float32Array(list.length * 3); list.forEach((p, i) => { a[3 * i] = p[0]; a[3 * i + 1] = p[1]; a[3 * i + 2] = p[2]; }); return a; };
+  const bufGeo = (pos, col) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos instanceof Float32Array ? pos : f32(pos), 3));
+    if (col) g.setAttribute('color', new THREE.BufferAttribute(col instanceof Float32Array ? col : f32(col), 3));
+    return g;
+  };
+  const rgb = hex => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
+
+  const M = {
+    gs: new THREE.MeshLambertMaterial({ color: 0x98a4b3, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 }),
+    gc: new THREE.LineBasicMaterial({ color: 0x343a40 }),
+    gp: new THREE.PointsMaterial({ color: 0x212529, size: 6, sizeAttenuation: false }),
+    tf: new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
+    te: new THREE.LineBasicMaterial({ vertexColors: true }),
+    tv: new THREE.PointsMaterial({ vertexColors: true, size: 9, sizeAttenuation: false }),
+    en: new THREE.PointsMaterial({ color: 0xf08c00, size: 4, sizeAttenuation: false }),
+    ms: new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
+    msLine: new THREE.LineBasicMaterial({ color: 0x1f2933 }),
+    hlFace: new THREE.MeshBasicMaterial({ color: 0xffd43b, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
+    hlLine: new THREE.LineBasicMaterial({ color: 0xf76707, depthTest: false }),
+    hlPoint: new THREE.PointsMaterial({ color: 0xf76707, size: 13, sizeAttenuation: false, depthTest: false })
+  };
+  const ACOL = { P: 0xe03131, C: 0x2f9e44, S: 0x1098ad, none: 0x364fc7 };
+
+  // pick caches
+  const PK = { verts: [], edges: [], faces: [], gpts: [], gcurves: [] };
+
+  function rebuildGeom() {
+    for (const k of ['gs', 'gc', 'gp']) clearGroup(Gr[k]);
+    const g = model.geom;
+    for (const s of g.surfaces) {
+      const geo = bufGeo(new Float32Array(s.tri));
+      geo.computeVertexNormals();
+      const m = new THREE.Mesh(geo, M.gs);
+      m.userData = { type: 'gs', id: s.id };
+      Gr.gs.add(m);
+    }
+    PK.gcurves = g.curves.map(c => ({ id: c.id, pl: c.pts }));
+    for (const c of g.curves) Gr.gc.add(new THREE.Line(bufGeo(c.pts), M.gc));
+    PK.gpts = g.points.map(p => ({ id: p.id, p: p.p }));
+    if (g.points.length) Gr.gp.add(new THREE.Points(bufGeo(g.points.map(p => p.p)), M.gp));
+    applyShow();
+  }
+
+  function blockVisible(bid) { return !hidden.has(bid); }
+
+  function rebuildTopo() {
+    for (const k of ['tf', 'te', 'tv', 'en']) clearGroup(Gr[k]);
+    const st = model.st, D = model.derive();
+    PK.verts = []; PK.edges = []; PK.faces = [];
+    const fp = [], fc = [];
+    for (const [k, f] of D.faces) {
+      const vis = f.blocks.filter(blockVisible);
+      if (vis.length !== 1) continue;
+      const P = f.loop.map(v => st.verts[v].p), c = rgb(st.fA[k] != null ? ACOL.S : ACOL.none);
+      PK.faces.push({ key: k, P, bid: vis[0] });
+      for (const i of [0, 1, 2, 0, 2, 3]) { fp.push(P[i]); fc.push(c); }
+    }
+    if (fp.length) Gr.tf.add(new THREE.Mesh(bufGeo(fp, fc), M.tf));
+    const ep = [], ec = [], np = [], vset = new Set();
+    for (const [k, e] of D.edges) {
+      if (!e.blocks.some(blockVisible)) continue;
+      const pl = model.edgePolyline(k, 24), a = st.eA[k], c = rgb(a ? ACOL[a.t] : ACOL.none);
+      PK.edges.push({ key: k, pl });
+      for (let i = 0; i + 1 < pl.length; i++) { ep.push(pl[i], pl[i + 1]); ec.push(c, c); }
+      vset.add(e.a); vset.add(e.b);
+      if (show.en) {
+        const n = model.N(k), law = st.eLaw[k];
+        let ts = BH.lawParams(law, n, law && law.type === 'hyp' ? model.edgeLength(k) : 0);
+        if (law && law.from === e.b) ts = ts.map(t => 1 - t).reverse();
+        if (n > 1) np.push(...model.edgeShape(st.verts[e.a].p, st.verts[e.b].p, a, ts.slice(1, n)));
+      }
+    }
+    if (ep.length) Gr.te.add(new THREE.LineSegments(bufGeo(ep, ec), M.te));
+    if (np.length) Gr.en.add(new THREE.Points(bufGeo(np), M.en));
+    const vp = [], vc = [];
+    for (const id of vset) {
+      const v = st.verts[id];
+      PK.verts.push({ id: +id, p: v.p });
+      vp.push(v.p); vc.push(rgb(v.a ? ACOL[v.a.t] : ACOL.none));
+    }
+    if (vp.length) Gr.tv.add(new THREE.Points(bufGeo(vp, vc), M.tv));
+    applyShow();
+  }
+
+  function qcolor(q) {
+    if (q <= 0) return [0.85, 0.1, 0.1];
+    const c = new THREE.Color().setHSL(0.02 + 0.36 * Math.min(1, q), 0.7, 0.55);
+    return [c.r, c.g, c.b];
+  }
+  function rebuildMesh() {
+    clearGroup(Gr.ms);
+    const mesh = model.mesh;
+    if (!mesh) { redraw(); return; }
+    const X = mesh.X, P = n => [X[3 * n], X[3 * n + 1], X[3 * n + 2]];
+    let lo = 0, hi = 1;
+    if (view.clipAxis >= 0) {
+      lo = Infinity; hi = -Infinity;
+      for (let n = 0; n < mesh.nn; n++) { const x = X[3 * n + view.clipAxis]; if (x < lo) lo = x; if (x > hi) hi = x; }
+    }
+    const cut = lo + (hi - lo) * view.clip;
+    const keep = e => {
+      if (hidden.has(mesh.hexBlock[e])) return false;
+      if (view.qthr < 1 && mesh.quality[e] >= view.qthr) return false;
+      if (view.clipAxis >= 0) {
+        let c = 0;
+        for (let i = 0; i < 8; i++) c += X[3 * mesh.hex[8 * e + i] + view.clipAxis];
+        if (c / 8 > cut) return false;
+      }
+      return true;
+    };
+    const skin = BH.meshSkin(mesh, keep);
+    const pos = new Float32Array(skin.length * 18), col = new Float32Array(skin.length * 18), lin = new Float32Array(skin.length * 24);
+    skin.forEach((s, i) => {
+      const q = s.q.map(P);
+      let c;
+      if (view.color === 'q') c = qcolor(mesh.quality[s.e]);
+      else if (view.color === 'b') { const t = new THREE.Color().setHSL((mesh.hexBlock[s.e] * 0.618034) % 1, 0.55, 0.62); c = [t.r, t.g, t.b]; }
+      else c = [0.72, 0.8, 0.9];
+      [0, 1, 2, 0, 2, 3].forEach((v, j) => { pos.set(q[v], i * 18 + j * 3); col.set(c, i * 18 + j * 3); });
+      for (let j = 0; j < 4; j++) { lin.set(q[j], i * 24 + j * 6); lin.set(q[(j + 1) % 4], i * 24 + j * 6 + 3); }
+    });
+    const geo = bufGeo(pos, col);
+    geo.computeVertexNormals();
+    Gr.ms.add(new THREE.Mesh(geo, M.ms));
+    Gr.ms.add(new THREE.LineSegments(bufGeo(lin), M.msLine));
+    applyShow();
+  }
+
+  function applyShow() {
+    for (const k in show) if (Gr[k]) Gr[k].visible = show[k];
+    if (play.idx >= 0 && play.steps[play.idx] && play.steps[play.idx].nsol === 0) for (const k of ['gs', 'gc', 'gp']) Gr[k].visible = false;
+    redraw();
+  }
+
+  function rebuildHighlight() {
+    clearGroup(Gr.hl);
+    const st = model.st, D = model.derive(), pts = [], tris = [];
+    const quad = P => { for (const i of [0, 1, 2, 0, 2, 3]) tris.push(P[i]); };
+    for (const s of sel) {
+      if (s.type === 'tv' && st.verts[s.id]) pts.push(st.verts[s.id].p);
+      else if (s.type === 'gp') pts.push(model.geom.points[s.id].p);
+      else if (s.type === 'te' && D.edges.has(s.id)) Gr.hl.add(new THREE.Line(bufGeo(model.edgePolyline(s.id, 24)), M.hlLine));
+      else if (s.type === 'gc') Gr.hl.add(new THREE.Line(bufGeo(model.geom.curves[s.id].pts), M.hlLine));
+      else if (s.type === 'tf' && D.faces.has(s.id)) quad(D.faces.get(s.id).loop.map(v => st.verts[v].p));
+      else if (s.type === 'tb' && st.blocks[s.id]) for (const f of BH.FACES) quad(f.map(i => st.verts[st.blocks[s.id].v[i]].p));
+      else if (s.type === 'gs' || s.type === 'gv') {
+        const ids = s.type === 'gs' ? [s.id] : model.geom.solids[s.id].surfs;
+        for (const c of Gr.gs.children) if (ids.includes(c.userData.id)) { const m = new THREE.Mesh(c.geometry, M.hlFace); m.userData.shared = true; Gr.hl.add(m); }
+      }
+    }
+    if (play.active && play.diff) {
+      for (const pl of play.diff.lines) Gr.hl.add(new THREE.Line(bufGeo(pl), M.hlLine));
+      for (const p of play.diff.pts) pts.push(p);
+      for (const q of play.diff.quads) quad(q);
+    }
+    if (tris.length) Gr.hl.add(new THREE.Mesh(bufGeo(tris), M.hlFace));
+    if (pts.length) Gr.hl.add(new THREE.Points(bufGeo(pts), M.hlPoint));
+    redraw();
+  }
+
+  // ------------------------------------------------------------------ picking
+  const _v = new THREE.Vector3();
+  function toScreen(p) {
+    _v.set(p[0], p[1], p[2]).project(camera);
+    return [(_v.x + 1) / 2 * W, (1 - _v.y) / 2 * H, _v.z];
+  }
+  function camAxes() {
+    return {
+      right: new THREE.Vector3(1, 0, 0).applyQuaternion(cam.q), up: new THREE.Vector3(0, 1, 0).applyQuaternion(cam.q),
+      fwd: new THREE.Vector3(0, 0, -1).applyQuaternion(cam.q)
+    };
+  }
+  function rayAt(mx, my) {
+    const ax = camAxes(), nx = mx / W * 2 - 1, ny = 1 - my / H * 2;
+    const o = camera.position.clone().addScaledVector(ax.right, nx * cam.zoom * W / H).addScaledVector(ax.up, ny * cam.zoom);
+    return { o: [o.x, o.y, o.z], d: [ax.fwd.x, ax.fwd.y, ax.fwd.z], o3: o, d3: ax.fwd };
+  }
+  function rayTri(o, d, a, b, c) {
+    const e1 = V.sub(b, a), e2 = V.sub(c, a), p = V.cross(d, e2), det = V.dot(e1, p);
+    if (Math.abs(det) < 1e-300) return null;
+    const t = V.sub(o, a), u = V.dot(t, p) / det;
+    if (u < 0 || u > 1) return null;
+    const q = V.cross(t, e1), v = V.dot(d, q) / det;
+    if (v < 0 || u + v > 1) return null;
+    const w = V.dot(e2, q) / det;
+    return w > 0 ? w : null;
+  }
+  function segDist(mx, my, a, b) {
+    const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+    const t = l2 > 0 ? Math.min(1, Math.max(0, ((mx - a[0]) * dx + (my - a[1]) * dy) / l2)) : 0;
+    return { d: Math.hypot(mx - a[0] - t * dx, my - a[1] - t * dy), t };
+  }
+  function pickPoint(list, mx, my, tol) {
+    let best = null, bd = tol;
+    for (const it of list) { const s = toScreen(it.p), d = Math.hypot(s[0] - mx, s[1] - my); if (d < bd) { bd = d; best = it; } }
+    return best;
+  }
+  function pickLine(list, mx, my, tol) {
+    let best = null, bd = tol, bt = 0;
+    for (const it of list) {
+      const sp = it.pl.map(toScreen), n = sp.length - 1;
+      for (let i = 0; i < n; i++) {
+        const r = segDist(mx, my, sp[i], sp[i + 1]);
+        if (r.d < bd) { bd = r.d; best = it; bt = (i + r.t) / n; }
+      }
+    }
+    return best ? { it: best, t: bt } : null;
+  }
+  const raycaster = new THREE.Raycaster();
+  function pick(mx, my) {
+    if (filt.tv && show.tv) { const r = pickPoint(PK.verts, mx, my, 10); if (r) return { type: 'tv', id: r.id }; }
+    if (filt.gp && show.gp) { const r = pickPoint(PK.gpts, mx, my, 10); if (r) return { type: 'gp', id: r.id }; }
+    if (filt.te && show.te) { const r = pickLine(PK.edges, mx, my, 7); if (r) return { type: 'te', id: r.it.key, t: r.t }; }
+    if (filt.gc && show.gc) { const r = pickLine(PK.gcurves, mx, my, 7); if (r) return { type: 'gc', id: r.it.id }; }
+    const ray = rayAt(mx, my);
+    let best = null, bd = Infinity;
+    if ((filt.tf || filt.tb) && show.tf) {
+      for (const f of PK.faces) {
+        const t = rayTri(ray.o, ray.d, f.P[0], f.P[1], f.P[2]) || rayTri(ray.o, ray.d, f.P[0], f.P[2], f.P[3]);
+        if (t != null && t < bd) { bd = t; best = filt.tf ? { type: 'tf', id: f.key } : { type: 'tb', id: f.bid }; }
+      }
+    }
+    if ((filt.gs || filt.gv) && show.gs) {
+      raycaster.set(ray.o3, ray.d3);
+      raycaster.near = 0; raycaster.far = Infinity;
+      const hits = raycaster.intersectObjects(Gr.gs.children, false);
+      if (hits.length && hits[0].distance < bd - 1e-9 * cam.R) {
+        const sid = hits[0].object.userData.id;
+        best = filt.gs ? { type: 'gs', id: sid } : { type: 'gv', id: model.geom.surfaces[sid].solid };
+      }
+    }
+    return best;
+  }
+
+  function toggleSel(item) {
+    const i = sel.findIndex(s => s.type === item.type && s.id === item.id);
+    if (i >= 0) sel.splice(i, 1); else sel.push(item);
+    if (item.type === 'te' && i < 0) $('inSplitT').value = (+item.t).toFixed(3);
+    refreshSel();
+  }
+  function clearSel() { sel.length = 0; refreshSel(); }
+  const ids = type => sel.filter(s => s.type === type).map(s => s.id);
+
+  // ------------------------------------------------------------------ right panel
+  const fmt = x => (Math.abs(x) < 1e-12 ? 0 : x).toPrecision(6).replace(/\.?0+$/, '').replace(/\.?0+e/, 'e');
+  const pstr = p => '(' + p.map(fmt).join(', ') + ')';
+  const assocStr = a => !a ? '无' : ({ P: '几何点 P', C: '几何线 C', S: '几何面 S' }[a.t] + a.id);
+  const LAWNAME = { uni: '均匀', geo: '等比', bigeo: '双向等比', hyp: '双曲', beta: 'Beta' };
+  const FITNAME = { plane: '平面', cyl: '圆柱面', sphere: '球面', mesh: '自由曲面(三角面投影)' };
+
+  function infoText() {
+    if (!sel.length) return '未选择';
+    const st = model.st, g = model.geom, D = model.derive();
+    const pointOf = s => s.type === 'tv' ? st.verts[s.id].p : s.type === 'gp' ? g.points[s.id].p : null;
+    if (sel.length === 2 && pointOf(sel[0]) && pointOf(sel[1])) {
+      const a = pointOf(sel[0]), b = pointOf(sel[1]);
+      return '距离 ' + fmt(V.dist(a, b)) + '\nΔ ' + pstr(V.sub(b, a));
+    }
+    const s = sel[sel.length - 1], L = [label(s)];
+    if (s.type === 'tv') { const v = st.verts[s.id]; L.push('坐标 ' + pstr(v.p), '关联 ' + assocStr(v.a)); }
+    else if (s.type === 'te') {
+      const e = D.edges.get(s.id), law = st.eLaw[s.id];
+      L.push('长度 ' + fmt(model.edgeLength(s.id)), '段数 ' + model.N(s.id) + '（同层 ' + D.classes.get(e.cls).length + ' 条边）',
+        '分布 ' + (law ? LAWNAME[law.type] + '，起点 N' + law.from : '均匀'), '关联 ' + assocStr(st.eA[s.id]), '所属块 ' + e.blocks.map(b => 'B' + b).join(' '));
+    } else if (s.type === 'tf') {
+      const f = D.faces.get(s.id);
+      L.push('关联 ' + (st.fA[s.id] != null ? '几何面 S' + st.fA[s.id] : '无'), '所属块 ' + f.blocks.map(b => 'B' + b).join(' '), f.blocks.length === 1 ? '外表面' : '内部面');
+    } else if (s.type === 'tb') {
+      const b = st.blocks[s.id];
+      L.push('分组 ' + (b.g || '(无)'), '段数 ' + [[0, 1], [0, 3], [0, 4]].map(([i, j]) => model.N(ekey(b.v[i], b.v[j]))).join(' × '), '顶点 ' + b.v.map(v => 'N' + v).join(' '));
+    } else if (s.type === 'gp') L.push('坐标 ' + pstr(g.points[s.id].p));
+    else if (s.type === 'gc') { const c = g.curves[s.id]; L.push('类型 ' + ({ line: '直线', circle: '圆/圆弧 r=' + (c.prm ? fmt(c.prm.r) : ''), poly: '一般曲线' }[c.type]) + (c.closed ? '（闭合）' : ''), '长度 ' + fmt(c.length), '相邻面 ' + c.surfs.map(x => 'S' + x).join(' ')); }
+    else if (s.type === 'gs') { const f = g.surfaces[s.id].fit; L.push('类型 ' + FITNAME[f.type] + (f.r ? ' r=' + fmt(f.r) : ''), '三角形 ' + g.surfaces[s.id].tri.length / 9); }
+    else if (s.type === 'gv') { const so = g.solids[s.id]; L.push('文件 ' + so.file, '面 ' + so.surfs.length + ' / 线 ' + so.curves.length + ' / 点 ' + so.points.length, '范围 ' + pstr(so.bbox[0]) + ' ~ ' + pstr(so.bbox[1])); }
+    return L.join('\n');
+  }
+
+  function refreshSel() {
+    const D = model.derive(), st = model.st;
+    for (let i = sel.length - 1; i >= 0; i--) {
+      const s = sel[i];
+      const ok = s.type === 'tv' ? !!st.verts[s.id] : s.type === 'te' ? D.edges.has(s.id) : s.type === 'tf' ? D.faces.has(s.id) : s.type === 'tb' ? !!st.blocks[s.id] :
+        s.type === 'gp' ? !!model.geom.points[s.id] : s.type === 'gc' ? !!model.geom.curves[s.id] : s.type === 'gs' ? !!model.geom.surfaces[s.id] : !!model.geom.solids[s.id];
+      if (!ok) sel.splice(i, 1);
+    }
+    $('selCount').textContent = sel.length ? '(' + sel.length + ')' : '';
+    const box = $('selList'); box.textContent = '';
+    sel.forEach(s => {
+      const d = document.createElement('div');
+      d.innerHTML = '<span></span><span>×</span>'; d.firstChild.textContent = label(s);
+      d.onclick = () => toggleSel(s);
+      box.appendChild(d);
+    });
+    $('info').textContent = infoText();
+    if (sel.length && sel[sel.length - 1].type === 'tv' && st.verts[sel[sel.length - 1].id]) {
+      const p = st.verts[sel[sel.length - 1].id].p;
+      $('inVX').value = fmt(p[0]); $('inVY').value = fmt(p[1]); $('inVZ').value = fmt(p[2]);
+    }
+    if (sel.length && sel[sel.length - 1].type === 'te' && D.edges.has(sel[sel.length - 1].id)) $('inEdgeN').value = model.N(sel[sel.length - 1].id);
+    const bl = $('blockList'); bl.textContent = '';
+    for (const id in st.blocks) {
+      const b = st.blocks[id], d = document.createElement('div');
+      const n = [[0, 1], [0, 3], [0, 4]].map(([i, j]) => model.N(ekey(b.v[i], b.v[j]))).join('×');
+      d.innerHTML = '<span></span><span></span>';
+      d.firstChild.textContent = 'B' + id + (b.g ? ' [' + b.g + ']' : ''); d.lastChild.textContent = n + (hidden.has(+id) ? ' 隐藏' : '');
+      if (sel.some(s => s.type === 'tb' && s.id === +id)) d.className = 'sel';
+      if (hidden.has(+id)) d.className += ' hid';
+      d.onclick = () => toggleSel({ type: 'tb', id: +id });
+      bl.appendChild(d);
+    }
+    rebuildHighlight();
+  }
+
+  function refreshQuality() {
+    const mesh = model.mesh, box = $('qualHist');
+    box.textContent = '';
+    if (!mesh) { $('qualText').textContent = '尚未生成网格'; return; }
+    $('qualText').textContent = '节点 ' + mesh.nn + '   六面体 ' + mesh.ne + '\n最小 ' + mesh.qmin.toFixed(4) + '   平均 ' + mesh.qavg.toFixed(4) + '\n负体积单元 ' + mesh.nneg;
+    const h = BH.qualityHistogram(mesh, 10), mx = Math.max(1, h.neg, ...h.bins);
+    const bar = (n, cls, tip) => { const d = document.createElement('div'); d.style.height = Math.max(1, 60 * n / mx) + 'px'; d.className = cls; d.title = tip + '：' + n; box.appendChild(d); };
+    bar(h.neg, 'neg', '≤0');
+    h.bins.forEach((n, i) => bar(n, '', (i / 10).toFixed(1) + '–' + ((i + 1) / 10).toFixed(1)));
+  }
+
+  function refreshAll() {
+    for (const b of [...hidden]) if (!model.st.blocks[b]) hidden.delete(b);
+    rebuildTopo(); rebuildMesh(); refreshSel(); refreshQuality();
+    $('inDefN').value = model.st.defN;
+  }
+
+  // ------------------------------------------------------------------ step playback
+  // one snapshot per recorded command; viewing a step loads its snapshot, the last step is the live model
+  const play = { steps: [], idx: -1, active: false, diff: null, timer: null };
+  const STEPNAME = {
+    reset: '清空', clearGeometry: '清空几何', importStep: '导入几何', blockOnSolid: '在几何体上建块', block: '按范围建块', blockFromVertices: '由 8 个顶点建块',
+    extrude: '拉伸面生成块', split: '沿边切分', splitAt: '沿边切分', ogrid: 'O 型切分', deleteBlocks: '删除块', mergeVertices: '合并顶点', glue: '粘合重合顶点',
+    setGroup: '设置分组', moveVertex: '移动顶点', setCoord: '修改顶点坐标', align: '对齐顶点', project: '顶点投影到几何', translate: '平移', rotate: '旋转',
+    scale: '缩放', mirror: '镜像', associate: '关联几何', unassociate: '取消关联', autoAssocVertices: '顶点自动关联', autoAssocEdges: '边自动关联',
+    autoAssocFaces: '面自动关联', autoAssociate: '一键自动关联', setDefaultN: '默认段数', setN: '设置段数', setSize: '按尺寸设段数', setLaw: '设置分布律',
+    reverseLaw: '分布反向', mesh: '生成网格', smooth: '光顺', clearMesh: '清除网格', exportBDF: '导出 BDF', exportVTK: '导出 VTK', undo: '撤销', redo: '重做', session: '打开会话'
+  };
+  const CREATES = new Set(['blockOnSolid', 'block', 'blockFromVertices', 'extrude']);
+  const viewingPast = () => play.steps.length > 0 && play.idx < play.steps.length - 1;
+  function pushStep(line, name) {
+    if (name === 'reset') play.steps.length = 0;
+    play.steps.push({ line, name, st: JSON.stringify(model.st), mesh: model.mesh, nsol: model.geom.solids.length, nb: Object.keys(model.st.blocks).length });
+    play.idx = play.steps.length - 1; play.active = false; play.diff = null;
+    updatePlayBar(true);
+  }
+  function stepDiff(i) {
+    const d = { lines: [], pts: [], quads: [] }, s = play.steps[i];
+    const prev = i > 0 ? JSON.parse(play.steps[i - 1].st) : { verts: {}, blocks: {}, eA: {}, fA: {} };
+    const st = model.st, D = model.derive(), pe = new Set();
+    for (const id in prev.blocks) { const v = prev.blocks[id].v; for (const dir of BH.DIRS) for (const [a, b] of dir) pe.add(ekey(v[a], v[b])); }
+    const same = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);
+    // a split only shows the new cut loop, not the halves of the edges it cut
+    const cutOnly = s.name === 'split' || s.name === 'splitAt';
+    for (const k of D.edges.keys()) {
+      const isNew = !pe.has(k);
+      if (isNew && cutOnly && parseKey(k).some(v => prev.verts[v])) continue;
+      if (isNew || !same(prev.eA[k], st.eA[k])) d.lines.push(model.edgePolyline(k, 24));
+    }
+    for (const id in st.verts) { const a = st.verts[id], b = prev.verts[id]; if (!b || V.dist(a.p, b.p) > 1e-12 || !same(a.a, b.a)) d.pts.push(a.p); }
+    for (const [k, f] of D.faces) if (st.fA[k] != null && prev.fA[k] !== st.fA[k]) d.quads.push(f.loop.map(v => st.verts[v].p));
+    if (CREATES.has(s.name)) for (const id in st.blocks) if (!prev.blocks[id]) for (const f of BH.FACES) d.quads.push(f.map(q => st.verts[st.blocks[id].v[q]].p));
+    return d;
+  }
+  function showStep(i) {
+    if (!play.steps.length) return;
+    i = Math.max(0, Math.min(play.steps.length - 1, i | 0));
+    const s = play.steps[i];
+    play.idx = i; play.active = true;
+    model.st = JSON.parse(s.st); model._d = null; model.mesh = s.mesh;
+    sel.length = 0;
+    play.diff = stepDiff(i);
+    refreshAll(); updatePlayBar(false);
+  }
+  function stopPlay() { if (play.timer) { clearInterval(play.timer); play.timer = null; $('pbPlay').textContent = '播放'; } }
+  function togglePlay() {
+    if (play.timer) { stopPlay(); return; }
+    if (!play.steps.length) return;
+    if (!viewingPast()) showStep(0);
+    $('pbPlay').textContent = '暂停';
+    play.timer = setInterval(() => { if (viewingPast()) showStep(play.idx + 1); if (!viewingPast()) stopPlay(); }, +$('pbSpeed').value);
+  }
+  function continueFromStep() {
+    if (!viewingPast()) return;
+    stopPlay();
+    play.steps.length = play.idx + 1;
+    api.setRecorded(play.steps.map(s => s.line));
+    model.undoStack = []; model.redoStack = [];
+    play.active = false; play.diff = null;
+    refreshAll(); updatePlayBar(true);
+    log('已从第 ' + (play.idx + 1) + ' 步继续，后面的步骤和撤销记录已丢弃');
+  }
+  function updatePlayBar(rebuildList) {
+    const n = play.steps.length, bar = $('playbar');
+    bar.hidden = n === 0;
+    if (!n) return;
+    const sl = $('pbList');
+    if (rebuildList || sl.options.length !== n) {
+      sl.textContent = '';
+      play.steps.forEach((s, k) => { const o = document.createElement('option'); o.value = k; o.textContent = (k + 1) + '. ' + (STEPNAME[s.name] || s.name); sl.appendChild(o); });
+    }
+    const i = play.idx, s = play.steps[i], nb0 = i > 0 ? play.steps[i - 1].nb : 0;
+    sl.value = i;
+    $('pbSlider').max = n - 1; $('pbSlider').value = i;
+    $('pbInfo').textContent = '第 ' + (i + 1) + ' / ' + n + ' 步　' + (STEPNAME[s.name] || s.name) + (s.nb !== nb0 ? '　块 ' + nb0 + ' → ' + s.nb : '　块 ' + s.nb) + (s.mesh ? '　六面体 ' + s.mesh.ne : '');
+    $('pbLine').textContent = s.line;
+    $('pbCont').disabled = !viewingPast();
+    bar.classList.toggle('past', viewingPast());
+  }
+  function playbackGuard() {
+    if (!viewingPast()) return false;
+    log('正在查看第 ' + (play.idx + 1) + ' 步的回放：先点“末步”回到最新状态，或点“从此步继续”', true);
+    return true;
+  }
+
+  // ------------------------------------------------------------------ operations
+  function num(id, name) {
+    const v = parseFloat($(id).value);
+    if (!isFinite(v)) throw new Error((name || id) + ' 输入无效');
+    return v;
+  }
+  function run(name, fn) {
+    if (playbackGuard()) return false;
+    try {
+      const r = fn();
+      refreshAll();
+      log(name + (typeof r === 'string' ? '：' + r : ' 完成'));
+      return true;
+    } catch (e) {
+      refreshAll();
+      log(name + '：' + e.message, true);
+      return false;
+    }
+  }
+  function geomTarget() {
+    const g = sel.filter(s => s.type === 'gp' || s.type === 'gc' || s.type === 'gs');
+    if (g.length !== 1) throw new Error('请选择且只选择 1 个几何点 / 线 / 面作为目标（当前 ' + g.length + ' 个）');
+    return nameOf(g[0]);
+  }
+  function diag() { const b = sceneBox(); return V.dist(b[0], b[1]) || 1; }
+  const nameOf = s => PREFIX[s.type] + String(s.id).replace(/_/g, '-');
+  const N = type => sel.filter(s => s.type === type).map(nameOf);
+  const blocksOrVerts = () => { const b = N('tb'); return b.length ? b : N('tv'); };
+  const undef = a => a.length ? a : undefined;
+
+  // every UI operation goes through the script API so that it is recorded as one script line
+  const fileCache = {};
+  const scriptOut = [];
+  const api = BH.createScriptAPI(model, {
+    async loadGeometry(name, opts) {
+      const ex = window.BH_TEST_STEP || {};
+      const u8 = fileCache[name] || (ex[name] ? b64ToBytes(ex[name]) : null);
+      if (!u8) throw new Error('找不到几何文件 ' + name + '：浏览器里的脚本不能按路径读盘，请先用“导入几何”选一次这个文件，再运行脚本');
+      await importBytes(name, u8, false, opts.deflection);
+    },
+    download: (name, text) => download(name, text),
+    print(text) { scriptOut.push(text); $('scriptOut').textContent = scriptOut.join('\n'); },
+    reset() { sel.length = 0; hidden.clear(); rebuildGeom(); },
+    step(line, name) { pushStep(line, name); },
+    changed() { const t = $('scriptRec'); t.value = api.recorded.join('\n'); t.scrollTop = t.scrollHeight; }
+  });
+
+  const OPS = {
+    opBlockOnSolid: () => run('在几何体上建块', () => {
+      const vs = N('gv');
+      if (vs.length) vs.forEach(v => api.blockOnSolid(v)); else api.blockOnSolid();
+    }),
+    opBlockBox: () => run('按范围建块', () => {
+      api.block([num('bx0'), num('by0'), num('bz0')], [num('bx1'), num('by1'), num('bz1')]);
+      if (Object.keys(model.st.blocks).length === 1) { fit(); updateCamera(); }
+    }),
+    opBlock8: () => run('由 8 个顶点建块', () => { api.blockFromVertices(N('tv')); }),
+    opExtrude: () => run('拉伸面', () => {
+      const fs = N('tf');
+      if (!fs.length) throw new Error('请先选择外表面的块面');
+      const d = num('inExtD', '距离'), n = num('inExtN', '层数');
+      fs.forEach(f => api.extrude(f, d, n));
+    }),
+    opSplit: () => run('切分', () => {
+      const es = N('te');
+      if (es.length !== 1) throw new Error('请选择 1 条边');
+      return '新增 ' + api.split(es[0], num('inSplitT', '比例')).blocks.length + ' 个块';
+    }),
+    opOgrid: () => run('O 型切分', () => {
+      const r = api.ogrid(N('tb'), N('tf'), num('inOgK', '比例'), num('inOgN', '层数'));
+      return '新增 ' + r.ring.length + ' 个环绕块，中心块 ' + r.inner.join(' ');
+    }),
+    opDelete: () => run('删除块', () => { api.deleteBlocks(N('tb')); }),
+    opMerge2: () => run('合并顶点', () => {
+      const v = N('tv');
+      if (v.length !== 2) throw new Error('请选择 2 个顶点');
+      api.mergeVertices(v[0], v[1]);
+    }),
+    opGlue: () => run('粘合重合顶点', () => '合并 ' + api.glue(num('inGlueTol', '容差'), undef(N('tv'))) + ' 对'),
+    opGroup: () => run('设置分组', () => { api.setGroup(N('tb'), $('inGroup').value.trim()); }),
+    opHide: () => { ids('tb').forEach(b => hidden.add(b)); sel.length = 0; refreshAll(); },
+    opShowAll: () => { hidden.clear(); refreshAll(); },
+
+    opSetCoord: () => run('修改坐标', () => {
+      const c = {};
+      [['ckX', 'inVX', 'x'], ['ckY', 'inVY', 'y'], ['ckZ', 'inVZ', 'z']].forEach(([ck, inp, k]) => { if ($(ck).checked) c[k] = num(inp); });
+      api.setCoord(N('tv'), c);
+    }),
+    opAlign: () => run('对齐顶点', () => {
+      const v = N('tv');
+      if (v.length < 3) throw new Error('请选择至少 3 个顶点（前两个为基准）');
+      api.align(v.slice(2), v[0], v[1]);
+    }),
+    opProject: () => run('投影顶点', () => '移动 ' + api.project(undef(N('tv'))) + ' 个顶点'),
+    opTranslate: () => run('平移', () => { api.translate([num('inTx'), num('inTy'), num('inTz')], undef(blocksOrVerts())); }),
+    opRotate: () => run('旋转', () => { api.rotate('xyz'[$('inRotAxis').selectedIndex], num('inRotAng', '角度'), undef(blocksOrVerts())); }),
+    opScale: () => run('缩放', () => { api.scale(num('inScale', '比例'), undef(blocksOrVerts())); }),
+    opMirror: () => run('镜像', () => { api.mirror('xyz'[+$('inMirror').value], undef(blocksOrVerts())); }),
+
+    opAssoc: () => run('关联', () => {
+      const t = geomTarget(), nv = N('tv'), ne = N('te'), nf = N('tf');
+      if (!nv.length && !ne.length && !nf.length) throw new Error('请先选择拓扑顶点、边或面');
+      api.associate(nv.concat(ne, nf), t, $('ckMove').checked);
+      return nv.length + ' 顶点 / ' + ne.length + ' 边 / ' + nf.length + ' 面 → ' + ({ P: '几何点 ', C: '几何线 ', S: '几何面 ' }[t[0]]) + t;
+    }),
+    opUnassoc: () => run('取消关联', () => {
+      const e = N('tv').concat(N('te'), N('tf'));
+      if (!e.length) throw new Error('请先选择拓扑顶点、边或面');
+      api.unassociate(e);
+    }),
+    opAutoV: () => run('顶点自动关联', () => '关联 ' + api.autoAssocVertices(num('inAssocTol', '容差'), undef(N('tv')), $('ckMove').checked) + ' 个顶点'),
+    opAutoE: () => run('边自动关联', () => '关联 ' + api.autoAssocEdges(undef(N('te'))) + ' 条边'),
+    opAutoF: () => run('面自动关联', () => '关联 ' + api.autoAssocFaces(undef(N('tf'))) + ' 个面'),
+    opAutoAll: () => run('一键自动关联', () => {
+      const r = api.autoAssociate(num('inAssocTol', '容差'), $('ckMove').checked);
+      return '顶点 ' + r.vertices + ' / 边 ' + r.edges + ' / 面 ' + r.faces;
+    }),
+
+    opDefN: () => run('默认段数', () => { api.setDefaultN(num('inDefN', '段数')); }),
+    opEdgeN: () => run('设置段数', () => { api.setN(N('te'), num('inEdgeN', '段数')); }),
+    opSize: () => run('按尺寸设段数', () => { api.setSize(num('inSize', '单元尺寸'), undef(N('te'))); }),
+    opLaw: () => run('设置分布律', () => {
+      const es = sel.filter(s => s.type === 'te');
+      const type = $('inLaw').value, law = { type };
+      if (type === 'geo' || type === 'bigeo') law.r = num('inLawR');
+      if (type === 'bigeo') law.r2 = num('inLawR2');
+      if (type === 'hyp') { law.s1 = num('inLawS1'); law.s2 = num('inLawS2'); }
+      if (type === 'beta') law.beta = num('inLawB');
+      const from = es.map(s => { const [a, b] = parseKey(s.id); return 'N' + (s.t != null && s.t > 0.5 ? b : a); });
+      api.setLaw(es.map(nameOf), law, { parallel: $('ckLawPar').checked, from });
+      if (!show.en) { show.en = true; document.querySelector('[data-show=en]').checked = true; }
+    }),
+    opLawRev: () => run('反向', () => { api.reverseLaw(N('te')); }),
+
+    opMesh: () => run('生成网格', () => {
+      const t0 = performance.now(), m = api.mesh(undef(N('tb')));
+      return m.hexa + ' 个六面体 / ' + m.nodes + ' 个节点，最小质量 ' + m.qmin.toFixed(3) + (m.negative ? '，负体积 ' + m.negative + ' 个' : '') + '，用时 ' + ((performance.now() - t0) / 1000).toFixed(2) + ' s';
+    }),
+    opMeshClear: () => run('清除网格', () => { api.clearMesh(); }),
+    opSmooth: () => run('光顺', () => { const q0 = model.mesh ? model.mesh.qmin : 0; const m = api.smooth(num('inSmooth', '迭代')); return '最小质量 ' + q0.toFixed(3) + ' → ' + m.qmin.toFixed(3); }),
+    opQThr: () => { view.qthr = parseFloat($('inQThr').value) || 1; rebuildMesh(); },
+
+    opBDF: () => run('导出 BDF', () => { const r = api.exportBDF('blockhex.bdf', { E: $('inE').value, nu: $('inNu').value, rho: $('inRho').value }); return r.grid + ' GRID / ' + r.chexa + ' CHEXA'; }),
+    opVTK: () => run('导出 VTK', () => { api.exportVTK('blockhex.vtk'); }),
+    opSave: () => saveSession(), opOpen: () => $('fileSession').click(),
+    opImport: () => $('fileStep').click(),
+    opClearGeom: () => { if (playbackGuard()) return; api.clearGeometry(); refreshAll(); log('已清空几何，原有的几何关联和撤销记录一并清除'); }
+  };
+
+  let lastDownload = null;
+  function download(name, text) {
+    lastDownload = { name, text };
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'application/octet-stream' }));
+    a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+
+  // ------------------------------------------------------------------ scripts
+  let scriptBusy = false;
+  async function runScript(code) {
+    if (scriptBusy) return false;
+    scriptBusy = true;
+    stopPlay();
+    if (viewingPast()) showStep(play.steps.length - 1);
+    play.active = false; play.diff = null;
+    scriptOut.length = 0; $('scriptOut').textContent = '';
+    const t0 = performance.now();
+    let ok = true;
+    try {
+      await api.run(code);
+      refreshAll(); setView('fit');
+      log('脚本运行完成，用时 ' + ((performance.now() - t0) / 1000).toFixed(2) + ' s');
+    } catch (e) {
+      ok = false;
+      const m = /<anonymous>:(\d+):\d+/.exec(e.stack || '');
+      const where = m ? '（脚本第 ' + (+m[1] - 2) + ' 行）' : '';
+      scriptOut.push('错误' + where + '：' + e.message); $('scriptOut').textContent = scriptOut.join('\n');
+      refreshAll();
+      log('脚本出错' + where + '：' + e.message, true);
+    }
+    scriptBusy = false;
+    return ok;
+  }
+
+  // ------------------------------------------------------------------ import / session
+  const b64ToBytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  function bytesToB64(u8) {
+    let s = '';
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+  async function getOcct() {
+    if (!occt) {
+      log('正在初始化 OpenCascade 内核…');
+      occt = await occtimportjs({ wasmBinary: b64ToBytes(window.OCCT_WASM_B64) });
+    }
+    return occt;
+  }
+  async function importBytes(name, u8, silent, deflection) {
+    const oc = await getOcct();
+    const prm = { linearDeflectionType: 'bounding_box_ratio', linearDeflection: deflection > 0 ? +deflection : parseFloat($('inDefl').value), angularDeflection: 0.1 };
+    const ext = name.toLowerCase().split('.').pop();
+    const res = ext === 'igs' || ext === 'iges' ? oc.ReadIgesFile(u8, prm) : ext === 'brep' ? oc.ReadBrepFile(u8, prm) : oc.ReadStepFile(u8, prm);
+    if (!res || !res.success || !res.meshes.length) throw new Error('无法读取 ' + name);
+    const n0 = model.geom.solids.length;
+    BH.buildGeometry(res, name, model.geom);
+    model.sources.push({ name, b64: bytesToB64(u8) });
+    fileCache[name] = u8;
+    rebuildGeom();
+    const d = diag();
+    $('inAssocTol').value = fmt(d * 1e-3); $('inSize').value = fmt(d / 20);
+    const b = model.geom.bbox;
+    ['bx0', 'by0', 'bz0'].forEach((id, k) => { $(id).value = fmt(b[0][k]); });
+    ['bx1', 'by1', 'bz1'].forEach((id, k) => { $(id).value = fmt(b[1][k]); });
+    if (!silent) {
+      setView('fit'); refreshAll();
+      const g = model.geom, kinds = {};
+      g.surfaces.forEach(s => { kinds[FITNAME[s.fit.type]] = (kinds[FITNAME[s.fit.type]] || 0) + 1; });
+      log('导入 ' + name + '：' + (g.solids.length - n0) + ' 个体；曲面 ' + Object.entries(kinds).map(([k, v]) => k + ' ' + v).join('，'));
+    }
+  }
+  async function importFiles(files) {
+    for (const f of files) {
+      try { fileCache[f.name] = new Uint8Array(await f.arrayBuffer()); await api.importStep(f.name); }
+      catch (e) { log('导入 ' + f.name + ' 失败：' + e.message, true); }
+    }
+  }
+  function saveSession() {
+    const j = model.toJSON();
+    j.hidden = [...hidden];
+    download('blockhex_session.json', JSON.stringify(j));
+    log('会话已保存');
+  }
+  async function loadSession(text) {
+    try {
+      const j = JSON.parse(text);
+      if (j.format !== 'blockhex-1') throw new Error('不是 BlockHex 会话文件');
+      stopPlay();
+      model.clearGeometry();
+      for (const s of j.sources || []) await importBytes(s.name, b64ToBytes(s.b64), true);
+      model.loadState(j.st);
+      hidden.clear(); (j.hidden || []).forEach(b => hidden.add(b));
+      sel.length = 0;
+      setView('fit'); refreshAll();
+      api.note('此处打开了会话文件，之前的录制不能用来重现当前状态');
+      play.steps.length = 0; pushStep('// 打开会话', 'session');
+      log('会话已打开：' + Object.keys(model.st.blocks).length + ' 个块');
+    } catch (e) { log('打开会话失败：' + e.message, true); }
+  }
+
+  // ------------------------------------------------------------------ events
+  function bind() {
+    for (const id in OPS) { const el = $(id); if (el) el.addEventListener('click', OPS[id]); }
+    $('btnImport').onclick = OPS.opImport; $('btnSave').onclick = saveSession; $('btnOpen').onclick = OPS.opOpen;
+    $('btnUndo').onclick = () => { if (!playbackGuard() && model.undoStack.length) { api.undo(); refreshAll(); log('撤销'); } };
+    $('btnRedo').onclick = () => { if (!playbackGuard() && model.redoStack.length) { api.redo(); refreshAll(); log('重做'); } };
+    $('btnHelp').onclick = () => { $('help').hidden = false; };
+    $('btnHelpClose').onclick = () => { $('help').hidden = true; };
+    $('btnClearSel').onclick = clearSel;
+    document.querySelectorAll('[data-view]').forEach(b => { b.onclick = () => setView(b.dataset.view); });
+    document.querySelectorAll('#tabs button').forEach(b => {
+      b.onclick = () => {
+        document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
+        document.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== b.dataset.tab; });
+      };
+    });
+    document.querySelectorAll('[data-show]').forEach(c => {
+      c.onchange = () => { show[c.dataset.show] = c.checked; if (c.dataset.show === 'en') rebuildTopo(); applyShow(); };
+    });
+    document.querySelectorAll('[data-f]').forEach(b => {
+      b.onclick = () => { filt[b.dataset.f] = !filt[b.dataset.f]; b.classList.toggle('on', filt[b.dataset.f]); };
+    });
+    $('inGeomAlpha').oninput = e => { M.gs.opacity = +e.target.value; M.gs.depthWrite = M.gs.opacity >= 1; M.gs.needsUpdate = true; redraw(); };
+    $('inTopoAlpha').oninput = e => { M.tf.opacity = +e.target.value; redraw(); };
+    $('inColor').onchange = e => { view.color = e.target.value; rebuildMesh(); };
+    $('inClipAxis').onchange = e => { view.clipAxis = +e.target.value; rebuildMesh(); };
+    $('inClip').oninput = e => { view.clip = +e.target.value; if (view.clipAxis >= 0) rebuildMesh(); };
+    $('fileStep').onchange = e => { importFiles([...e.target.files]); e.target.value = ''; };
+    $('fileSession').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) loadSession(await f.text()); };
+    const ex = $('selExample');
+    Object.keys(window.BH_TEST_STEP || {}).forEach(n => { const o = document.createElement('option'); o.value = n; o.textContent = n; ex.appendChild(o); });
+    ex.onchange = async () => { const n = ex.value; ex.value = ''; if (n) { try { await api.importStep(n); } catch (e) { log(e.message, true); } } };
+
+    $('pbFirst').onclick = () => { stopPlay(); showStep(0); };
+    $('pbPrev').onclick = () => { stopPlay(); showStep(play.idx - 1); };
+    $('pbNext').onclick = () => { stopPlay(); showStep(play.idx + 1); };
+    $('pbLast').onclick = () => { stopPlay(); showStep(play.steps.length - 1); };
+    $('pbPlay').onclick = togglePlay;
+    $('pbCont').onclick = continueFromStep;
+    $('pbSlider').oninput = e => { stopPlay(); showStep(+e.target.value); };
+    $('pbList').onchange = e => { stopPlay(); showStep(+e.target.value); };
+    $('pbSpeed').onchange = () => { if (play.timer) { stopPlay(); togglePlay(); } };
+    const ss = $('selScript');
+    Object.keys(window.BH_SCRIPTS || {}).forEach(n => { const o = document.createElement('option'); o.value = n; o.textContent = n; ss.appendChild(o); });
+    ss.onchange = () => { if (ss.value) $('scriptText').value = window.BH_SCRIPTS[ss.value]; };
+    $('btnScriptRun').onclick = () => runScript($('scriptText').value);
+    $('btnScriptOpen').onclick = () => $('fileScript').click();
+    $('fileScript').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) { $('scriptText').value = await f.text(); ss.value = ''; } };
+    $('btnScriptSave').onclick = () => download(ss.value || 'blockhex_script.js', $('scriptText').value);
+    $('btnScriptApi').onclick = () => { $('scriptOut').textContent = BH.SCRIPT_HELP; };
+    $('btnRecCopy').onclick = () => { $('scriptText').value = 'bh.reset();\n' + api.recorded.join('\n') + '\n'; ss.value = ''; };
+    $('btnRecSave').onclick = () => download('blockhex_recorded.js', 'bh.reset();\n' + api.recorded.join('\n') + '\n');
+    $('btnRecClear').onclick = () => api.clearRecorded();
+    $('scriptText').addEventListener('keydown', e => { if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); $('btnScriptRun').click(); } });
+
+    const vw = $('view');
+    vw.addEventListener('dragover', e => { e.preventDefault(); $('drop').classList.add('on'); });
+    vw.addEventListener('dragleave', () => $('drop').classList.remove('on'));
+    vw.addEventListener('drop', e => { e.preventDefault(); $('drop').classList.remove('on'); importFiles([...e.dataTransfer.files]); });
+
+    let drag = null;
+    const xy = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    canvas.addEventListener('pointerdown', e => {
+      const [x, y] = xy(e);
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* synthetic events have no capture */ }
+      drag = { x0: x, y0: y, x, y, btn: e.button, shift: e.shiftKey, moved: false, mode: null };
+      if (e.button === 0 && $('ckDrag').checked) {
+        const v = pickPoint(PK.verts, x, y, 10);
+        if (v) { drag.mode = 'vert'; drag.vid = v.id; drag.orig = model.vp(v.id).slice(); }
+      }
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (!drag) return;
+      const [x, y] = xy(e), dx = x - drag.x, dy = y - drag.y;
+      if (!drag.moved && Math.hypot(x - drag.x0, y - drag.y0) < 4) return;
+      drag.moved = true; drag.x = x; drag.y = y;
+      const mode = drag.mode || (drag.btn === 0 && !drag.shift ? 'rot' : 'pan'), ax = camAxes(), wpp = 2 * cam.zoom / H;
+      if (mode === 'rot') { cam.q.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-dy * 0.008, -dx * 0.008, 0))); updateCamera(); }
+      else if (mode === 'pan') { cam.target.addScaledVector(ax.right, -dx * wpp).addScaledVector(ax.up, dy * wpp); updateCamera(); }
+      else {
+        const v = model.st.verts[drag.vid];
+        let p = [0, 1, 2].map(k => drag.orig[k] + ax.right.getComponent(k) * (x - drag.x0) * wpp - ax.up.getComponent(k) * (y - drag.y0) * wpp);
+        if (v.a) p = model.assocProject(v.a, p);
+        v.p = p;
+        rebuildTopo(); rebuildHighlight();
+      }
+    });
+    canvas.addEventListener('pointerup', e => {
+      if (!drag) return;
+      const d = drag; drag = null;
+      if (d.mode === 'vert' && d.moved) {
+        const p = model.st.verts[d.vid].p.slice();
+        model.st.verts[d.vid].p = d.orig;
+        run('拖动顶点 N' + d.vid, () => { api.moveVertex('N' + d.vid, p, false); });
+      } else if (!d.moved && d.btn === 0) {
+        const it = pick(d.x0, d.y0);
+        if (it) toggleSel(it); else if (!e.ctrlKey) clearSel();
+      }
+    });
+    canvas.addEventListener('wheel', e => {
+      e.preventDefault();
+      const [x, y] = xy(e), ax = camAxes(), nx = x / W * 2 - 1, ny = 1 - y / H * 2, z0 = cam.zoom;
+      cam.zoom = Math.max(cam.R * 1e-5, z0 * Math.exp(e.deltaY * 0.0012));
+      cam.target.addScaledVector(ax.right, nx * W / H * (z0 - cam.zoom)).addScaledVector(ax.up, ny * (z0 - cam.zoom));
+      updateCamera();
+    }, { passive: false });
+    window.addEventListener('keydown', e => {
+      if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+      if (e.ctrlKey && e.key.toLowerCase() === 'z') { $('btnUndo').click(); e.preventDefault(); }
+      else if (e.ctrlKey && e.key.toLowerCase() === 'y') { $('btnRedo').click(); e.preventDefault(); }
+      else if (e.key === 'Escape') { $('help').hidden = true; clearSel(); }
+      else if (e.key === 'Delete') OPS.opDelete();
+      else if (e.key === 'ArrowLeft' && play.steps.length) $('pbPrev').click();
+      else if (e.key === 'ArrowRight' && play.steps.length) $('pbNext').click();
+      else if (e.key.toLowerCase() === 'f') setView('fit');
+      else if (e.key >= '1' && e.key <= '8') document.querySelector('[data-f=' + FORDER[+e.key - 1] + ']').click();
+    });
+    new ResizeObserver(resize).observe($('view'));
+  }
+
+  // ------------------------------------------------------------------ start
+  bind();
+  setView('iso');
+  resize(); refreshAll(); loop();
+  log('就绪：导入 STEP 或从“示例”里选一个模型开始');
+
+  window.BHApp = {
+    model, sel, show, filt, hidden, view, cam, OPS, api, runScript, play, showStep, togglePlay, continueFromStep, importBytes, loadSession, setView, updateCamera, refreshAll, rebuildMesh, pick, toScreen, toggleSel, clearSel,
+    get lastDownload() { return lastDownload; },
+    render() { renderer.render(scene, camera); }
+  };
+  window.dispatchEvent(new Event('bh-ready'));
+})();

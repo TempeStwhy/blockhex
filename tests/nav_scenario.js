@@ -1,0 +1,47 @@
+  S.nav = async function () {
+    const ok = (name, cond, info) => say((cond ? 'PASS ' : 'FAIL ') + name + '  [' + (info === undefined ? lastLog() : info) + ']');
+    const r = () => cv.getBoundingClientRect();
+    const ev = (t, x, y, o) => cv.dispatchEvent(new PointerEvent(t, Object.assign({ clientX: r().left + x, clientY: r().top + y, button: 0, bubbles: true, pointerId: 1 }, o || {})));
+    // real File through the drop handler
+    const bytes = Uint8Array.from(atob(window.BH_TEST_STEP['bh_hollow_box.step']), c => c.charCodeAt(0));
+    const dt = new DataTransfer(); dt.items.add(new File([bytes], 'dropped_box.step'));
+    document.getElementById('view').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    for (let i = 0; i < 200 && !m.geom.solids.length; i++) await new Promise(res => setTimeout(res, 50));
+    ok('拖放文件导入', m.geom.solids.length === 1 && m.geom.solids[0].file === 'dropped_box.step');
+    A.OPS.opBlockOnSolid();
+    const q0 = A.cam.q.clone();
+    ev('pointerdown', 600, 400); ev('pointermove', 660, 430); ev('pointermove', 720, 450); ev('pointerup', 720, 450);
+    ok('左键拖动旋转', Math.abs(q0.dot(A.cam.q)) < 0.9999 && A.sel.length === 0, 'q·q0=' + q0.dot(A.cam.q).toFixed(4));
+    const t0 = A.cam.target.clone();
+    ev('pointerdown', 600, 400, { button: 2 }); ev('pointermove', 650, 420, { button: 2 }); ev('pointerup', 650, 420, { button: 2 });
+    ok('右键拖动平移', t0.distanceTo(A.cam.target) > 1e-3, 'Δ=' + t0.distanceTo(A.cam.target).toFixed(4));
+    const z0 = A.cam.zoom;
+    cv.dispatchEvent(new WheelEvent('wheel', { clientX: r().left + 600, clientY: r().top + 400, deltaY: -300, bubbles: true, cancelable: true }));
+    ok('滚轮缩放', A.cam.zoom < z0, z0.toFixed(3) + ' -> ' + A.cam.zoom.toFixed(3));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f' }));
+    ok('F 适应窗口', Math.abs(A.cam.zoom - z0) < 1e-9);
+    // click-pick a vertex, an edge and a face with the default filters
+    const v = +Object.keys(m.st.verts)[0];
+    click(m.vp(v));
+    ok('点选顶点', A.sel.length === 1 && A.sel[0].type === 'tv' && A.sel[0].id === v, A.sel.map(s => s.type + s.id).join(' '));
+    const visibleEdge = [...m.derive().edges.keys()].map(k => { const [a, b] = BH.parseKey(k); return { k, p: V.lerp(m.vp(a), m.vp(b), 0.3) }; });
+    click(visibleEdge[0].p);
+    ok('点选边并记录位置', A.sel.length === 2 && A.sel[1].type === 'te' && Math.abs(parseFloat(document.getElementById('inSplitT').value) - 0.3) < 0.02 || Math.abs(parseFloat(document.getElementById('inSplitT').value) - 0.7) < 0.02, A.sel.map(s => s.type + s.id).join(' ') + ' 比例=' + document.getElementById('inSplitT').value);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    ok('Esc 清空', A.sel.length === 0);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '4' })); window.dispatchEvent(new KeyboardEvent('keydown', { key: '3' }));
+    ok('数字键切换过滤器', A.filt.tb === true && A.filt.tf === false);
+    click([0.5, 0.5, 0.5]);
+    ok('点选块', A.sel.length === 1 && A.sel[0].type === 'tb', A.sel.map(s => s.type + s.id).join(' '));
+    click([0.5, 0.5, 0.5]);
+    ok('再点一次取消', A.sel.length === 0);
+    ev('pointerdown', 5, 880); ev('pointerup', 5, 880);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '3' })); window.dispatchEvent(new KeyboardEvent('keydown', { key: '6' }));
+    A.setView('iso');
+    click(m.geom.curves.find(c => c.type === 'circle').pts[3]);
+    click(V.lerp(m.vp(v), m.vp(BH.parseKey(visibleEdge[0].k).find(x => x !== v) || v), 0.5));
+    click(m.vp(v));
+    say('  selection for screenshot: ' + A.sel.map(s => s.type + s.id).join(' '));
+    document.querySelector('[data-tab=block]').click();
+    ok('切换到分块面板', !document.querySelector('[data-panel=block]').hidden && document.querySelector('[data-panel=geom]').hidden);
+  };

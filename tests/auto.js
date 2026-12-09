@@ -1,0 +1,313 @@
+// scripted end-to-end scenarios driven through the real UI handlers; results go to <pre id="out">
+(function () {
+  const A = window.BHApp, m = A.model, V = BH.V, out = [];
+  const prm = Object.fromEntries(location.hash.slice(1).split('&').filter(Boolean).map(s => s.split('=')));
+  const pre = document.createElement('pre'); pre.id = 'out'; pre.style.display = 'none'; document.body.appendChild(pre);
+  const say = s => { out.push(s); pre.textContent = out.join('\n'); };
+  const lastLog = () => document.getElementById('log').firstChild.textContent;
+  const cv = document.getElementById('cv');
+  function click(p) {
+    const s = A.toScreen(p), r = cv.getBoundingClientRect();
+    for (const t of ['pointerdown', 'pointerup']) cv.dispatchEvent(new PointerEvent(t, { clientX: r.left + s[0], clientY: r.top + s[1], button: 0, bubbles: true, pointerId: 1 }));
+  }
+  const setFilter = on => document.querySelectorAll('[data-f]').forEach(b => { if (A.filt[b.dataset.f] !== on.includes(b.dataset.f)) b.click(); });
+  const faceCenter = k => V.mean(m.derive().faces.get(k).loop.map(v => m.vp(v)));
+  const step = (n, name) => { say('[' + n + '] ' + name + ' -> ' + lastLog()); return prm.stop && +prm.stop === n; };
+  const S = {};
+  S.hollow = async function () {
+    await A.api.importStep('bh_hollow_box.step');   // same path as the example drop-down
+    if (step(1, '导入')) return;
+    setFilter(['gv']); click([0.5, 0.02, 0.5]);
+    say('  picked: ' + A.sel.map(s => s.type + s.id).join(' '));
+    A.OPS.opBlockOnSolid(); A.clearSel();
+    if (step(2, '建块')) return;
+    setFilter(['tb']); click([0.5, 0.02, 0.5]);
+    setFilter(['tf']); A.setView('z'); click([0.5, 0.5, 1]);
+    const bottom = [...m.derive().faces.keys()].find(k => Math.abs(faceCenter(k)[2]) < 1e-9);
+    A.toggleSel({ type: 'tf', id: bottom });
+    say('  picked: ' + A.sel.map(s => s.type + s.id).join(' '));
+    A.setView('iso');
+    if (prm.stop && +prm.stop === 25) { say('[25] 选择完成'); return; }
+    A.OPS.opOgrid(); A.clearSel();
+    if (step(3, 'O型切分')) return;
+    const inner = Object.keys(m.st.blocks).map(Number).find(b => { const c = V.mean(m.st.blocks[b].v.map(v => m.vp(v))); return Math.hypot(c[0] - .5, c[1] - .5) < 1e-6; });
+    document.querySelectorAll('#blockList div').forEach(d => { if (d.firstChild.textContent.startsWith('B' + inner)) d.click(); });
+    say('  picked: ' + A.sel.map(s => s.type + s.id).join(' '));
+    A.OPS.opDelete(); A.clearSel();
+    if (step(4, '删除中心块')) return;
+    const holeFaces = m.boundary().faces.filter(k => { const c = faceCenter(k); return Math.abs(c[2] - .5) < .1 && Math.hypot(c[0] - .5, c[1] - .5) < .3; });
+    holeFaces.forEach(k => A.toggleSel({ type: 'tf', id: k }));
+    setFilter(['gs']); click([0.5 - 0.128, 0.5 + 0.154, 0.9]);
+    say('  picked: ' + A.sel.map(s => s.type + s.id).join(' '));
+    A.setView('iso');
+    A.OPS.opAssoc(); A.clearSel();
+    if (step(5, '关联圆柱面')) return;
+    A.OPS.opMesh();
+    document.querySelector('[data-show=tf]').click(); document.querySelector('[data-show=gs]').click();
+    if (step(6, '生成网格')) return;
+    A.OPS.opBDF();
+    const d = A.lastDownload, lines = d ? d.text.split('\n') : [];
+    step(7, '导出BDF');
+    say('  BDF ' + (d && d.name) + ': ' + lines.filter(l => l.startsWith('GRID*')).length + ' GRID*, ' + lines.filter(l => l.startsWith('CHEXA')).length + ' CHEXA, ' + (d ? d.text.length : 0) + ' bytes');
+    if (prm.clip) { document.getElementById('inClipAxis').value = '1'; document.getElementById('inClipAxis').dispatchEvent(new Event('change')); }
+  };
+  const near = (p, q, e) => V.dist(p, q) < (e || 1e-6);
+  const vAt = q => +Object.keys(m.st.verts).find(id => near(m.vp(id), q));
+  const setv = (id, v) => { document.getElementById(id).value = v; };
+  S.tee = async function () {
+    const rb = 0.35;
+    await A.importBytes('bh_tee.step', Uint8Array.from(atob(window.BH_TEST_STEP['bh_tee.step']), c => c.charCodeAt(0)));
+    if (step(1, '导入')) return;
+    [['bx0', -2], ['by0', -.5], ['bz0', -.5], ['bx1', 2], ['by1', .5], ['bz1', .5]].forEach(([k, v]) => setv(k, v));
+    A.OPS.opBlockBox();
+    if (step(2, '主管建块')) return;
+    for (const x of [-rb, rb]) {
+      const k = [...m.derive().edges.keys()].find(k => { const [a, b] = BH.parseKey(k), pa = m.vp(a), pb = m.vp(b); return Math.abs(pa[1] - pb[1]) < 1e-9 && Math.abs(pa[2] - pb[2]) < 1e-9 && Math.min(pa[0], pb[0]) < x - 1e-9 && Math.max(pa[0], pb[0]) > x + 1e-9; });
+      const [a, b] = BH.parseKey(k);
+      A.clearSel(); A.toggleSel({ type: 'te', id: k, t: 0.5 });
+      setv('inSplitT', (x - m.vp(a)[0]) / (m.vp(b)[0] - m.vp(a)[0]));
+      A.OPS.opSplit();
+      say('  ' + lastLog());
+    }
+    if (step(3, '两次切分')) return;
+    A.clearSel();
+    A.toggleSel({ type: 'tf', id: m.boundary().faces.find(k => near(faceCenter(k), [0, 0, 0.5])) });
+    setv('inExtD', 1.5); setv('inExtN', 8); A.OPS.opExtrude();
+    if (step(4, '拉伸出支管块')) return;
+    A.clearSel();
+    const curve = m.geom.curves.find(c => c.type === 'poly');
+    const jv = [[-rb, -.5], [rb, -.5], [rb, .5], [-rb, .5]].map(([x, y]) => vAt([x, y, .5]));
+    jv.forEach(v => A.toggleSel({ type: 'tv', id: v }));
+    A.toggleSel({ type: 'gc', id: curve.id });
+    A.OPS.opAssoc(); say('  ' + lastLog() + '  N' + jv[0] + ' -> ' + m.vp(jv[0]).map(x => x.toFixed(4)).join(','));
+    A.clearSel();
+    for (let i = 0; i < 4; i++) A.toggleSel({ type: 'te', id: BH.ekey(jv[i], jv[(i + 1) % 4]) });
+    A.toggleSel({ type: 'gc', id: curve.id });
+    A.OPS.opAssoc();
+    if (step(5, '相贯线关联')) return;
+    const isEnd = c => Math.abs(Math.abs(c[0]) - 2) < 1e-9 || Math.abs(c[2] - 2) < 1e-9;
+    const cyl = ax => m.geom.surfaces.find(s => s.fit.type === 'cyl' && Math.abs(s.fit.a[ax]) > 0.99);
+    const side = m.boundary().faces.filter(k => !isEnd(faceCenter(k)));
+    for (const [ax, pred] of [[0, c => c[2] < 0.6], [2, c => c[2] >= 0.6]]) {
+      A.clearSel();
+      side.filter(k => pred(faceCenter(k))).forEach(k => A.toggleSel({ type: 'tf', id: k }));
+      A.toggleSel({ type: 'gs', id: cyl(ax).id });
+      A.OPS.opAssoc(); say('  ' + lastLog());
+    }
+    A.clearSel();
+    if (step(6, '圆柱面关联')) return;
+    Object.keys(m.st.blocks).forEach(b => A.toggleSel({ type: 'tb', id: +b }));
+    m.boundary().faces.filter(k => isEnd(faceCenter(k))).forEach(k => A.toggleSel({ type: 'tf', id: k }));
+    say('  picked: ' + A.sel.map(s => s.type + s.id).join(' '));
+    setv('inOgK', 0.55); setv('inOgN', 4); A.OPS.opOgrid();
+    A.clearSel();
+    if (step(7, 'O型切分(3个端面排除)')) return;
+    A.OPS.opMesh();
+    document.querySelector('[data-show=tf]').click(); document.querySelector('[data-show=gs]').click();
+    const mesh = m.mesh, h = BH.qualityHistogram(mesh, 10);
+    step(8, '生成网格');
+    say('  质量直方图 ≤0:' + h.neg + ' | ' + h.bins.join(' '));
+    let dev = 0;
+    for (const g of mesh.fgrid.values()) if (g.surf != null) { const f = m.geom.surfaces[g.surf].fit; for (const n of g.ids) { const p = [mesh.X[3 * n], mesh.X[3 * n + 1], mesh.X[3 * n + 2]], d = V.sub(p, f.o), r = V.len(V.sub(d, V.mul(f.a, V.dot(d, f.a)))); dev = Math.max(dev, Math.abs(r - f.r)); } }
+    say('  壁面节点到圆柱面最大偏差 ' + dev.toExponential(2));
+    { const cnt = {}; for (let e = 0; e < mesh.ne; e++) if (mesh.quality[e] <= 0) { const b = mesh.hexBlock[e]; cnt[b] = (cnt[b] || 0) + 1; } if (Object.keys(cnt).length) say('  NEG per block ' + JSON.stringify(cnt)); }
+    if (prm.smooth) { setv('inSmooth', prm.smooth); A.OPS.opSmooth(); say('  ' + lastLog()); }
+    if (prm.clip) { document.getElementById('inClipAxis').value = '1'; document.getElementById('inClipAxis').dispatchEvent(new Event('change')); }
+    if (prm.bdf) { A.OPS.opBDF(); say('  ' + lastLog()); }
+  };
+  S.ops = async function () {
+    const ok = (name, cond, info) => say((cond ? 'PASS ' : 'FAIL ') + name + '  [' + (info === undefined ? lastLog() : info) + ']');
+    const nB = () => Object.keys(m.st.blocks).length, nV = () => Object.keys(m.st.verts).length;
+    const edgesAlong = ax => [...m.derive().edges.keys()].filter(k => { const [a, b] = BH.parseKey(k), d = V.sub(m.vp(a), m.vp(b)); return Math.abs(d[ax]) > 1e-9 && [0, 1, 2].every(c => c === ax || Math.abs(d[c]) < 1e-9); });
+    const pick = list => { A.clearSel(); list.forEach(s => A.toggleSel(s)); };
+    const gid = id => document.getElementById(id);
+    await A.importBytes('bh_hollow_box.step', Uint8Array.from(atob(window.BH_TEST_STEP['bh_hollow_box.step']), c => c.charCodeAt(0)));
+    A.OPS.opBlockOnSolid();
+    A.OPS.opAutoAll();
+    ok('一键自动关联', lastLog().includes('顶点 8 / 边 12 / 面 6'));
+    pick([{ type: 'te', id: edgesAlong(0)[0], t: 0.1 }]); setv('inEdgeN', 6); A.OPS.opEdgeN();
+    ok('段数按层传播', edgesAlong(0).every(k => m.N(k) === 6) && edgesAlong(1).every(k => m.N(k) === 10), edgesAlong(0).map(k => m.N(k)).join(','));
+    gid('inLaw').value = 'geo'; setv('inLawR', 1.5); A.OPS.opLaw();
+    ok('等比分布(平行边同步)', Object.keys(m.st.eLaw).length === 4, Object.keys(m.st.eLaw).length + ' 条边带分布律');
+    const from0 = m.st.eLaw[edgesAlong(0)[0]].from; A.OPS.opLawRev();
+    ok('分布反向', m.st.eLaw[edgesAlong(0)[0]].from !== from0);
+    for (const t of ['bigeo', 'hyp', 'beta', 'uni']) {
+      gid('inLaw').value = t; setv('inLawS1', 0.02); setv('inLawS2', 0.05); A.OPS.opLaw();
+      if (t !== 'uni') { A.OPS.opMesh(); ok('分布律 ' + t + ' 网格', m.mesh && m.mesh.nneg === 0 && m.mesh.ne === 600); }
+    }
+    ok('恢复均匀', Object.keys(m.st.eLaw).length === 0);
+    A.clearSel(); setv('inSize', 0.25); A.OPS.opSize();
+    ok('按尺寸设段数', edgesAlong(0).every(k => m.N(k) === 4) && edgesAlong(2).every(k => m.N(k) === 4), edgesAlong(0).map(k => m.N(k)).join(','));
+    pick([{ type: 'tf', id: m.boundary().faces.find(k => near(faceCenter(k), [1, .5, .5])) }]); setv('inExtD', 1); setv('inExtN', 3); A.OPS.opExtrude();
+    ok('拉伸面', nB() === 2 && nV() === 12);
+    pick([{ type: 'tb', id: Math.max(...Object.keys(m.st.blocks).map(Number)) }]); setv('inGroup', 'EXT'); A.OPS.opGroup(); A.OPS.opHide();
+    ok('分组+隐藏', A.hidden.size === 1 && Object.values(m.st.blocks).some(b => b.g === 'EXT'), 'hidden ' + [...A.hidden]);
+    A.OPS.opShowAll();
+    pick([{ type: 'tb', id: Math.max(...Object.keys(m.st.blocks).map(Number)) }]); A.OPS.opDelete();
+    ok('删除块', nB() === 1 && nV() === 8);
+    [['bx0', 1], ['by0', 0], ['bz0', 0], ['bx1', 2], ['by1', 1], ['bz1', 1]].forEach(([k, v]) => setv(k, v)); A.OPS.opBlockBox();
+    ok('第二个块(未粘合)', nB() === 2 && nV() === 16);
+    A.clearSel(); setv('inGlueTol', '1e-6'); A.OPS.opGlue();
+    ok('粘合重合顶点', nV() === 12 && lastLog().includes('4 对'));
+    A.OPS.opMesh(); ok('粘合后网格共形', m.mesh && m.mesh.nneg === 0, m.mesh && (m.mesh.ne + ' hex ' + m.mesh.nn + ' nodes'));
+    [['bx0', 3], ['bx1', 4]].forEach(([k, v]) => setv(k, v)); A.OPS.opBlockBox();
+    const loopAt = x => { const f = m.boundary().faces.find(k => near(faceCenter(k), [x, .5, .5])); return m.derive().faces.get(f).loop; };
+    const la = loopAt(2), lb = la.map(v => vAt([3, m.vp(v)[1], m.vp(v)[2]]));
+    pick(la.concat(lb).map(v => ({ type: 'tv', id: v }))); A.OPS.opBlock8();
+    ok('由8顶点建块(桥接)', nB() === 4);
+    A.OPS.opMesh(); ok('4 块网格', m.mesh && m.mesh.nneg === 0, m.mesh && (m.mesh.ne + ' hex qmin ' + m.mesh.qmin.toFixed(3)));
+    const v0 = vAt([4, 1, 1]), v1 = vAt([4, 0, 1]);
+    pick([{ type: 'tv', id: v0 }, { type: 'tv', id: v1 }]); A.OPS.opMerge2();
+    ok('同块顶点合并被拒绝(不支持退化块)', lastLog().includes('退化'));
+    pick([{ type: 'tv', id: v0 }]); gid('ckX').checked = true; setv('inVX', 4.3); setv('inVY', 1.2); setv('inVZ', 0.9); A.OPS.opSetCoord();
+    ok('改坐标', near(m.vp(v0), [4.3, 1.2, 0.9]));
+    pick([vAt([3, 0, 0]), vAt([4, 0, 0]), v0].map(v => ({ type: 'tv', id: v }))); A.OPS.opAlign();
+    ok('对齐', Math.abs(m.vp(v0)[1]) < 1e-9 && Math.abs(m.vp(v0)[2]) < 1e-9, m.vp(v0).join(','));
+    gid('btnUndo').click(); gid('btnUndo').click();
+    ok('撤销2步', near(m.vp(v0), [4, 1, 1]), m.vp(v0).join(','));
+    A.clearSel(); gid('ckDrag').checked = true;
+    {
+      const s = A.toScreen(m.vp(v0)), r = cv.getBoundingClientRect();
+      const ev = (t, dx) => cv.dispatchEvent(new PointerEvent(t, { clientX: r.left + s[0] + dx, clientY: r.top + s[1], button: 0, bubbles: true, pointerId: 1 }));
+      ev('pointerdown', 0); ev('pointermove', 20); ev('pointermove', 40); ev('pointerup', 40);
+    }
+    gid('ckDrag').checked = false;
+    ok('拖动顶点', V.dist(m.vp(v0), [4, 1, 1]) > 1e-3 && lastLog().includes('拖动顶点'), m.vp(v0).map(x => x.toFixed(3)).join(','));
+    gid('btnUndo').click();
+    A.clearSel(); setv('inTx', 1); A.OPS.opTranslate(); ok('平移', !!vAt([5, 1, 1]));
+    setv('inRotAng', 90); A.OPS.opRotate(); ok('旋转 Z 90°', !!vAt([-1, 5, 1]));
+    setv('inScale', 2); A.OPS.opScale(); ok('缩放 ×2', !!vAt([-2, 10, 2]));
+    A.OPS.opMirror(); ok('镜像 X=0', !!vAt([2, 10, 2]));
+    A.OPS.opMesh(); ok('变换后网格有效', m.mesh && m.mesh.nneg === 0 && m.mesh.qmin > 0.99, m.mesh && ('qmin ' + m.mesh.qmin.toFixed(3)));
+    const ne = m.mesh.ne;
+    A.OPS.opSmooth(); ok('光顺', m.mesh.nneg === 0);
+    setv('inQThr', 0.5); A.OPS.opQThr(); gid('inColor').value = 'b'; gid('inColor').dispatchEvent(new Event('change'));
+    A.OPS.opVTK(); ok('导出 VTK', A.lastDownload.name === 'blockhex.vtk' && A.lastDownload.text.includes('CELL_TYPES ' + ne));
+    A.OPS.opBDF(); ok('导出 BDF', A.lastDownload.text.split('\n').filter(l => l.startsWith('PSOLID')).length >= 1);
+    const sess = JSON.stringify(Object.assign(m.toJSON(), { hidden: [] })), nb0 = nB(), nv0 = nV();
+    m.loadState({ verts: {}, blocks: {}, eN: {}, eLaw: {}, eA: {}, fA: {}, nv: 1, nb: 1, defN: 10 }); A.refreshAll();
+    await A.loadSession(sess);
+    ok('会话保存/读取', nB() === nb0 && nV() === nv0 && m.geom.surfaces.length === 7);
+    A.OPS.opMesh(); ok('读回后网格一致', m.mesh && m.mesh.ne === ne, m.mesh && m.mesh.ne + ' vs ' + ne);
+    pick([{ type: 'tf', id: m.boundary().faces[0] }]); A.OPS.opUnassoc(); ok('取消关联', !lastLog().includes('错误'));
+    A.OPS.opClearGeom(); ok('清空几何', m.geom.surfaces.length === 0);
+    say('errors in log: ' + document.querySelectorAll('#log .err').length + ' (预期 1：退化合并被拒绝)');
+  };
+  S.nav = async function () {
+    const ok = (name, cond, info) => say((cond ? 'PASS ' : 'FAIL ') + name + '  [' + (info === undefined ? lastLog() : info) + ']');
+    const r = () => cv.getBoundingClientRect();
+    const ev = (t, x, y, o) => cv.dispatchEvent(new PointerEvent(t, Object.assign({ clientX: r().left + x, clientY: r().top + y, button: 0, bubbles: true, pointerId: 1 }, o || {})));
+    // real File through the drop handler
+    const bytes = Uint8Array.from(atob(window.BH_TEST_STEP['bh_hollow_box.step']), c => c.charCodeAt(0));
+    const dt = new DataTransfer(); dt.items.add(new File([bytes], 'dropped_box.step'));
+    document.getElementById('view').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    for (let i = 0; i < 200 && !m.geom.solids.length; i++) await new Promise(res => setTimeout(res, 50));
+    ok('拖放文件导入', m.geom.solids.length === 1 && m.geom.solids[0].file === 'dropped_box.step');
+    A.OPS.opBlockOnSolid();
+    const q0 = A.cam.q.clone();
+    ev('pointerdown', 600, 400); ev('pointermove', 660, 430); ev('pointermove', 720, 450); ev('pointerup', 720, 450);
+    ok('左键拖动旋转', Math.abs(q0.dot(A.cam.q)) < 0.9999 && A.sel.length === 0, 'q·q0=' + q0.dot(A.cam.q).toFixed(4));
+    const t0 = A.cam.target.clone();
+    ev('pointerdown', 600, 400, { button: 2 }); ev('pointermove', 650, 420, { button: 2 }); ev('pointerup', 650, 420, { button: 2 });
+    ok('右键拖动平移', t0.distanceTo(A.cam.target) > 1e-3, 'Δ=' + t0.distanceTo(A.cam.target).toFixed(4));
+    const z0 = A.cam.zoom;
+    cv.dispatchEvent(new WheelEvent('wheel', { clientX: r().left + 600, clientY: r().top + 400, deltaY: -300, bubbles: true, cancelable: true }));
+    ok('滚轮缩放', A.cam.zoom < z0, z0.toFixed(3) + ' -> ' + A.cam.zoom.toFixed(3));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f' }));
+    ok('F 适应窗口', Math.abs(A.cam.zoom - z0) < 1e-9);
+    // click-pick a vertex, an edge and a face with the default filters
+    const v = +Object.keys(m.st.verts)[0];
+    click(m.vp(v));
+    ok('点选顶点', A.sel.length === 1 && A.sel[0].type === 'tv' && A.sel[0].id === v, A.sel.map(s => s.type + s.id).join(' '));
+    const visibleEdge = [...m.derive().edges.keys()].map(k => { const [a, b] = BH.parseKey(k); return { k, p: V.lerp(m.vp(a), m.vp(b), 0.3) }; });
+    click(visibleEdge[0].p);
+    ok('点选边并记录位置', A.sel.length === 2 && A.sel[1].type === 'te' && Math.abs(parseFloat(document.getElementById('inSplitT').value) - 0.3) < 0.02 || Math.abs(parseFloat(document.getElementById('inSplitT').value) - 0.7) < 0.02, A.sel.map(s => s.type + s.id).join(' ') + ' 比例=' + document.getElementById('inSplitT').value);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    ok('Esc 清空', A.sel.length === 0);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '4' })); window.dispatchEvent(new KeyboardEvent('keydown', { key: '3' }));
+    ok('数字键切换过滤器', A.filt.tb === true && A.filt.tf === false);
+    click([0.5, 0.5, 0.5]);
+    ok('点选块', A.sel.length === 1 && A.sel[0].type === 'tb', A.sel.map(s => s.type + s.id).join(' '));
+    click([0.5, 0.5, 0.5]);
+    ok('再点一次取消', A.sel.length === 0);
+    ev('pointerdown', 5, 880); ev('pointerup', 5, 880);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '3' })); window.dispatchEvent(new KeyboardEvent('keydown', { key: '6' }));
+    A.setView('iso');
+    click(m.geom.curves.find(c => c.type === 'circle').pts[3]);
+    click(V.lerp(m.vp(v), m.vp(BH.parseKey(visibleEdge[0].k).find(x => x !== v) || v), 0.5));
+    click(m.vp(v));
+    say('  selection for screenshot: ' + A.sel.map(s => s.type + s.id).join(' '));
+    document.querySelector('[data-tab=block]').click();
+    ok('切换到分块面板', !document.querySelector('[data-panel=block]').hidden && document.querySelector('[data-panel=geom]').hidden);
+  };
+  S.script = async function () {
+    const name = decodeURIComponent(prm.name), code = window.BH_SCRIPTS[name];
+    if (!code) { say('no script ' + name + ' in ' + Object.keys(window.BH_SCRIPTS).join(' | ')); return; }
+    document.querySelector('[data-tab=script]').click();
+    document.getElementById('scriptText').value = code;
+    const ok = await A.runScript(code);
+    say('SCRIPT ' + name + (ok ? ' OK' : ' FAILED') + ' -> ' + lastLog());
+    say(document.getElementById('scriptOut').textContent);
+    const sum = mesh => { let s = 0; for (let i = 0; i < mesh.X.length; i++) s += mesh.X[i] * ((i % 7) + 1); return mesh.nn + '/' + mesh.ne + '/' + s.toPrecision(12); };
+    const bdf = A.lastDownload;
+    if (prm.bdf && bdf) { const p2 = document.createElement('pre'); p2.id = 'bdf'; p2.style.display = 'none'; p2.textContent = bdf.name + '\n' + bdf.text; document.body.appendChild(p2); }
+    if (m.mesh && prm.neg) {
+      const cnt = {};
+      for (let e = 0; e < m.mesh.ne; e++) if (m.mesh.quality[e] <= 0) { const b = m.mesh.hexBlock[e]; cnt[b] = (cnt[b] || 0) + 1; }
+      say('NEG per block ' + JSON.stringify(cnt));
+    }
+    if (m.mesh && prm.replay) {
+      // replay what the recorder captured and compare the meshes
+      const s1 = sum(m.mesh), recd = A.api.recorded.join('\n');
+      await A.runScript(recd);
+      say('REPLAY of ' + recd.split('\n').length + ' recorded lines: ' + (m.mesh && sum(m.mesh) === s1 ? 'IDENTICAL mesh' : 'DIFFERENT') + '  ' + s1 + ' vs ' + (m.mesh ? sum(m.mesh) : 'no mesh'));
+    }
+    if (prm.step != null) A.showStep(+prm.step);
+    if (prm.hide) { document.querySelector('[data-show=tf]').click(); document.querySelector('[data-show=gs]').click(); }
+    if (prm.tab) document.querySelector('[data-tab=' + prm.tab + ']').click();
+    if (prm.view) A.setView(prm.view);
+    if (prm.clip) { document.getElementById('inClipAxis').value = prm.clip; document.getElementById('inClipAxis').dispatchEvent(new Event('change')); }
+  };
+  S.play = async function () {
+    const ok = (name, cond, info) => say((cond ? 'PASS ' : 'FAIL ') + name + '  [' + info + ']');
+    const name = decodeURIComponent(prm.name);
+    await A.runScript(window.BH_SCRIPTS[name]);
+    const sum = mesh => { let s = 0; for (let i = 0; i < mesh.X.length; i++) s += mesh.X[i] * ((i % 7) + 1); return mesh.nn + '/' + mesh.ne + '/' + s.toPrecision(12); };
+    const P = A.play, n = P.steps.length, s1 = sum(m.mesh), st1 = JSON.stringify(m.st);
+    ok('每条录制命令一个快照', n === A.api.recorded.length && !document.getElementById('playbar').hidden, n + ' 步 / ' + A.api.recorded.length + ' 行');
+    const rows = [];
+    for (let i = 0; i < n; i++) {
+      A.showStep(i);
+      rows.push((i + 1) + ' ' + P.steps[i].name + ' 块' + Object.keys(m.st.blocks).length + ' 高亮(边' + P.diff.lines.length + ' 点' + P.diff.pts.length + ' 面' + P.diff.quads.length + ')' + (m.mesh ? ' 网格' + m.mesh.ne : ''));
+    }
+    say(rows.join('\n'));
+    ok('走到末步后状态与网格和回放前一致', JSON.stringify(m.st) === st1 && sum(m.mesh) === s1, sum(m.mesh));
+    A.showStep(3);
+    const nb3 = Object.keys(m.st.blocks).length;
+    A.OPS.opMesh();
+    ok('查看旧步骤时操作被拦住', lastLog().includes('回放') && !m.mesh && P.steps.length === n, lastLog());
+    document.getElementById('pbNext').click();
+    ok('下一步按钮', P.idx === 4, 'idx ' + P.idx);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+    ok('方向键上一步', P.idx === 3, 'idx ' + P.idx);
+    document.getElementById('pbCont').click();
+    ok('从此步继续', P.steps.length === 4 && A.api.recorded.length === 4 && Object.keys(m.st.blocks).length === nb3, P.steps.length + ' 步，块 ' + nb3);
+    A.OPS.opMesh();
+    ok('继续后可以操作', !!m.mesh && P.steps.length === 5, lastLog());
+    const sA = sum(m.mesh);
+    await A.runScript('bh.reset();\n' + A.api.recorded.join('\n'));
+    ok('截断后的录制可重放', !!m.mesh && sum(m.mesh) === sA, sum(m.mesh) + ' vs ' + sA);
+  };
+  S.uirec = async function () {
+    // drive the UI (S.hollow), then replay the recorded script from scratch
+    await S.hollow();
+    const sum = mesh => { let s = 0; for (let i = 0; i < mesh.X.length; i++) s += mesh.X[i] * ((i % 7) + 1); return mesh.nn + '/' + mesh.ne + '/' + s.toPrecision(12); };
+    const s1 = sum(m.mesh);
+    document.getElementById('btnRecCopy').click();
+    const code = document.getElementById('scriptText').value;
+    say('RECORDED:\n' + code);
+    const ok = await A.runScript(code);
+    say('UI-RECORD REPLAY ' + (ok && m.mesh && sum(m.mesh) === s1 ? 'IDENTICAL mesh' : 'DIFFERENT') + '  ' + s1 + ' vs ' + (m.mesh ? sum(m.mesh) : 'no mesh'));
+  };
+  (S[prm.auto] || (async () => say('no scenario')))().catch(e => say('EXCEPTION ' + (e.stack || e))).then(() => { say('END'); A.render(); document.title = 'DONE'; });
+})();

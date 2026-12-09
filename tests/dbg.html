@@ -1,0 +1,17 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><pre id="out">RUNNING</pre>
+<script src="../vendor/occt-import-js.js"></script><script src="../build/wasm_b64.js"></script><script src="../build/models_b64.js"></script>
+<script src="../src/geom.js"></script>
+<script>(async function(){const out=[];const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));try{
+const occt=await occtimportjs({wasmBinary:b64(window.OCCT_WASM_B64)});
+for(const name of ['bh_tee.step','pipetee.stp']){
+ const res=occt.ReadStepFile(b64(window.BH_TEST_STEP[name]),{linearDeflectionType:'bounding_box_ratio',linearDeflection:0.0005,angularDeflection:0.1});
+ for(const m of res.meshes){const P=m.attributes.position.array,N=m.attributes.normal&&m.attributes.normal.array,I=m.index.array;
+  out.push(name+' verts '+P.length/3+' tris '+I.length/3+' normals '+(N?N.length/3:'none')+' faces '+m.brep_faces.length);
+  m.brep_faces.forEach((bf,fi)=>{const used=new Set();for(let t=bf.first;t<=bf.last;t++)for(let k=0;k<3;k++)used.add(I[3*t+k]);
+   const pts=[],nr=[];for(const v of used){pts.push([P[3*v],P[3*v+1],P[3*v+2]]);nr.push(BH.V.norm([N[3*v],N[3*v+1],N[3*v+2]]));}
+   const cov=[[0,0,0],[0,0,0],[0,0,0]];for(const n of nr)for(let i=0;i<3;i++)for(let j=0;j<3;j++)cov[i][j]+=n[i]*n[j]/nr.length;
+   const e=BH.eigSym3(cov);const a=BH.V.norm(e.vec[0]);const [u,w]=BH.geomInternals.basis(a);
+   const f=BH.geomInternals.circle2D(pts.map(p=>[BH.V.dot(p,u),BH.V.dot(p,w)]));
+   out.push(' face '+fi+' nv '+pts.length+' ntri '+(bf.last-bf.first+1)+' normal-eig '+e.val.map(x=>x.toExponential(2)).join(' ')+' axis '+a.map(x=>x.toFixed(3)).join(',')+' circle r '+(f&&f.r.toFixed(5))+' err '+(f&&f.err.toExponential(2)));
+  });}}
+}catch(e){out.push('EXC '+e.stack);}document.getElementById('out').textContent=out.join('\n');})();</script></body></html>

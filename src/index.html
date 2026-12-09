@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>BlockHex 分块六面体网格</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <header id="bar">
+    <b class="brand">BlockHex</b>
+    <button id="btnImport" title="导入 STEP / IGES / BREP">导入几何</button>
+    <button id="btnOpen">打开会话</button>
+    <button id="btnSave">保存会话</button>
+    <span class="sep"></span>
+    <button id="btnUndo" title="Ctrl+Z">撤销</button>
+    <button id="btnRedo" title="Ctrl+Y">重做</button>
+    <span class="sep"></span>
+    <button data-view="fit">适应窗口</button>
+    <button data-view="iso">等轴</button>
+    <button data-view="x">+X</button>
+    <button data-view="y">+Y</button>
+    <button data-view="z">+Z</button>
+    <span class="sep"></span>
+    <label>示例 <select id="selExample"><option value="">选择…</option></select></label>
+    <span class="grow"></span>
+    <button id="btnHelp">操作说明</button>
+    <input type="file" id="fileStep" accept=".step,.stp,.iges,.igs,.brep" multiple hidden>
+    <input type="file" id="fileSession" accept=".json" hidden>
+    <input type="file" id="fileScript" accept=".js,.txt" hidden>
+  </header>
+  <div id="main">
+    <aside id="left">
+      <nav id="tabs">
+        <button data-tab="geom" class="on">几何</button>
+        <button data-tab="block">分块</button>
+        <button data-tab="vert">顶点</button>
+        <button data-tab="assoc">关联</button>
+        <button data-tab="disc">离散</button>
+        <button data-tab="mesh">网格</button>
+        <button data-tab="export">导出</button>
+        <button data-tab="script">脚本</button>
+      </nav>
+
+      <section data-panel="geom">
+        <h4>导入</h4>
+        <div class="row"><label>三角化精度 <select id="inDefl"><option value="0.002">粗</option><option value="0.0005" selected>中</option><option value="0.0001">细</option></select></label></div>
+        <div class="row"><button id="opImport">导入 STEP/IGES/BREP…</button><button id="opClearGeom">清空几何</button></div>
+        <p class="hint">也可以把文件直接拖进视图。导入后曲面自动识别为平面 / 圆柱 / 球（解析投影），其余按三角面最近点投影。</p>
+        <h4>显示</h4>
+        <div class="row wrap">
+          <label><input type="checkbox" data-show="gs" checked>几何面</label>
+          <label><input type="checkbox" data-show="gc" checked>几何线</label>
+          <label><input type="checkbox" data-show="gp" checked>几何点</label>
+        </div>
+        <div class="row"><label>几何面透明度 <input type="range" id="inGeomAlpha" min="0.05" max="1" step="0.05" value="0.35"></label></div>
+        <div class="row wrap">
+          <label><input type="checkbox" data-show="tf" checked>块面</label>
+          <label><input type="checkbox" data-show="te" checked>块边</label>
+          <label><input type="checkbox" data-show="tv" checked>块顶点</label>
+          <label><input type="checkbox" data-show="en">边节点</label>
+          <label><input type="checkbox" data-show="ms" checked>网格</label>
+        </div>
+        <div class="row"><label>块面透明度 <input type="range" id="inTopoAlpha" min="0.05" max="1" step="0.05" value="0.25"></label></div>
+      </section>
+
+      <section data-panel="block" hidden>
+        <h4>创建块</h4>
+        <div class="row"><button id="opBlockOnSolid">在几何体包围盒上建块</button></div>
+        <p class="hint">选中几何体则只包该体；不选则包住全部几何。</p>
+        <div class="row grid6">
+          <input id="bx0" value="0" title="X最小"><input id="by0" value="0" title="Y最小"><input id="bz0" value="0" title="Z最小">
+          <input id="bx1" value="1" title="X最大"><input id="by1" value="1" title="Y最大"><input id="bz1" value="1" title="Z最大">
+        </div>
+        <div class="row"><button id="opBlockBox">按范围建块 (最小XYZ / 最大XYZ)</button></div>
+        <div class="row"><button id="opBlock8">由所选 8 个顶点建块</button></div>
+        <div class="row"><label>距离 <input id="inExtD" value="1"></label><label>层数 <input id="inExtN" value="5"></label><button id="opExtrude">拉伸所选面</button></div>
+        <h4>切分</h4>
+        <div class="row"><label>比例 <input id="inSplitT" value="0.5"></label><button id="opSplit">沿所选边切分</button></div>
+        <p class="hint">在视图里点边的哪个位置，比例就取那个位置；切分会贯穿整层块以保持共形。</p>
+        <h4>O 型切分 (O-grid)</h4>
+        <div class="row"><label>比例 <input id="inOgK" value="0.5"></label><label>层数 <input id="inOgN" value="5"></label><button id="opOgrid">执行</button></div>
+        <p class="hint">选块（可多个）；再选不需要包边的块面作为排除面（可不选）。</p>
+        <h4>删除 / 合并</h4>
+        <div class="row"><button id="opDelete">删除所选块</button></div>
+        <div class="row"><button id="opMerge2">合并 2 个顶点 (后选并入先选)</button></div>
+        <div class="row"><label>容差 <input id="inGlueTol" value="1e-6"></label><button id="opGlue">粘合重合顶点</button></div>
+        <h4>分组 / 可见性</h4>
+        <div class="row"><label>组名 <input id="inGroup" value="PART1" class="wide"></label><button id="opGroup">设置</button></div>
+        <div class="row"><button id="opHide">隐藏所选块</button><button id="opShowAll">显示全部块</button></div>
+      </section>
+
+      <section data-panel="vert" hidden>
+        <h4>坐标</h4>
+        <div class="row"><label><input type="checkbox" id="ckX" checked>X <input id="inVX" value="0"></label></div>
+        <div class="row"><label><input type="checkbox" id="ckY" checked>Y <input id="inVY" value="0"></label></div>
+        <div class="row"><label><input type="checkbox" id="ckZ" checked>Z <input id="inVZ" value="0"></label></div>
+        <div class="row"><button id="opSetCoord">应用到所选顶点</button></div>
+        <p class="hint">多选顶点时只修改勾选的分量。</p>
+        <div class="row"><label><input type="checkbox" id="ckDrag">拖动模式（按住顶点拖动，受关联几何约束）</label></div>
+        <h4>对齐 / 投影</h4>
+        <div class="row"><button id="opAlign">对齐到前两个所选顶点的连线</button></div>
+        <div class="row"><button id="opProject">投影到关联几何 (所选 / 全部)</button></div>
+        <h4>变换 (所选块，不选则全部)</h4>
+        <div class="row grid3"><input id="inTx" value="0"><input id="inTy" value="0"><input id="inTz" value="0"></div>
+        <div class="row"><button id="opTranslate">平移 (dX dY dZ)</button></div>
+        <div class="row"><label>轴 <select id="inRotAxis"><option>X</option><option>Y</option><option selected>Z</option></select></label><label>角度° <input id="inRotAng" value="90"></label><button id="opRotate">旋转</button></div>
+        <div class="row"><label>比例 <input id="inScale" value="2"></label><button id="opScale">缩放</button></div>
+        <div class="row"><label>平面 <select id="inMirror"><option value="0">YZ (X=0)</option><option value="1">ZX (Y=0)</option><option value="2">XY (Z=0)</option></select></label><button id="opMirror">镜像</button></div>
+        <p class="hint">旋转 / 缩放 / 镜像以原点为中心。几何不随拓扑移动，被移动实体的几何关联会清除。</p>
+      </section>
+
+      <section data-panel="assoc" hidden>
+        <h4>手动关联</h4>
+        <div class="row"><label><input type="checkbox" id="ckMove" checked>同时把顶点移到几何上</label></div>
+        <div class="row"><button id="opAssoc">所选拓扑 → 所选几何</button><button id="opUnassoc">取消关联</button></div>
+        <p class="hint">顶点→点/线/面，边→线/面，块面→面。先选拓扑实体，再打开几何过滤器选 1 个几何实体。</p>
+        <h4>自动关联</h4>
+        <div class="row"><label>容差 <input id="inAssocTol" value=""></label></div>
+        <div class="row"><button id="opAutoV">顶点 → 最近几何</button></div>
+        <div class="row"><button id="opAutoE">边 → 线/面 (按端点关联)</button></div>
+        <div class="row"><button id="opAutoF">面 → 面 (按边关联)</button></div>
+        <div class="row"><button id="opAutoAll">一键：外表面全部自动关联</button></div>
+        <p class="hint">不选实体时作用于全部外表面实体。</p>
+        <h4>颜色</h4>
+        <p class="legend"><i style="background:#e03131"></i>关联到点 <i style="background:#2f9e44"></i>关联到线 <i style="background:#1098ad"></i>关联到面 <i style="background:#364fc7"></i>未关联</p>
+      </section>
+
+      <section data-panel="disc" hidden>
+        <h4>段数</h4>
+        <div class="row"><label>默认段数 <input id="inDefN" value="10"></label><button id="opDefN">应用</button></div>
+        <div class="row"><label>所选边段数 <input id="inEdgeN" value="10"></label><button id="opEdgeN">应用</button></div>
+        <p class="hint">段数自动传播到同一层的所有平行边。</p>
+        <div class="row"><label>单元尺寸 <input id="inSize" value=""></label><button id="opSize">按尺寸设段数</button></div>
+        <h4>节点分布律</h4>
+        <div class="row"><label>类型 <select id="inLaw">
+          <option value="uni">均匀</option><option value="geo">等比</option><option value="bigeo">双向等比</option>
+          <option value="hyp">双曲 (首末长度)</option><option value="beta">Beta 壁面加密</option></select></label></div>
+        <div class="row"><label>公比 <input id="inLawR" value="1.2"></label><label>末端公比 <input id="inLawR2" value="1.2"></label></div>
+        <div class="row"><label>首长 <input id="inLawS1" value="0.01"></label><label>末长 <input id="inLawS2" value="0.01"></label></div>
+        <div class="row"><label>Beta <input id="inLawB" value="1.05"></label><label><input type="checkbox" id="ckLawPar" checked>平行边同步</label></div>
+        <div class="row"><button id="opLaw">应用到所选边</button><button id="opLawRev">反向</button></div>
+        <p class="hint">分布从点边时离得近的那个端点起算；勾选“边节点”显示可直接看到效果。</p>
+      </section>
+
+      <section data-panel="mesh" hidden>
+        <h4>生成</h4>
+        <div class="row"><button id="opMesh" class="primary">生成六面体网格</button><button id="opMeshClear">清除</button></div>
+        <p class="hint">选中块则只划分所选块。算法同 Magix3D：边按曲线参数布点 → 面超限插值后投影 → 块三维超限插值。</p>
+        <div class="row"><label>迭代 <input id="inSmooth" value="5"></label><button id="opSmooth">拉普拉斯光顺</button></div>
+        <h4>质量 (缩放雅可比)</h4>
+        <pre id="qualText">尚未生成网格</pre>
+        <div id="qualHist"></div>
+        <div class="row"><label>着色 <select id="inColor"><option value="q">质量</option><option value="b">块</option><option value="n">单色</option></select></label></div>
+        <div class="row"><label>只显示质量 &lt; <input id="inQThr" value="1"></label><button id="opQThr">应用</button></div>
+        <h4>剖切查看</h4>
+        <div class="row"><label>轴 <select id="inClipAxis"><option value="-1">关</option><option value="0">X</option><option value="1">Y</option><option value="2">Z</option></select></label><input type="range" id="inClip" min="0" max="1" step="0.01" value="0.5"></div>
+      </section>
+
+      <section data-panel="export" hidden>
+        <h4>Nastran BDF</h4>
+        <div class="row"><label>E <input id="inE" value="2.1+5"></label><label>ν <input id="inNu" value="0.3"></label><label>ρ <input id="inRho" value="7.85-9"></label></div>
+        <div class="row"><button id="opBDF" class="primary">导出 BDF</button><button id="opVTK">导出 VTK</button></div>
+        <p class="hint">GRID* 大字段 + CHEXA；每个分组一个 PSOLID。</p>
+        <h4>会话</h4>
+        <div class="row"><button id="opSave">保存会话 (.json)</button><button id="opOpen">打开会话</button></div>
+        <p class="hint">会话内含原始几何文件和全部分块、关联、离散设置。</p>
+      </section>
+
+      <section data-panel="script" hidden>
+        <h4>脚本</h4>
+        <div class="row"><label>示例 <select id="selScript"><option value="">选择…</option></select></label><button id="btnScriptOpen">打开…</button><button id="btnScriptSave">保存</button></div>
+        <textarea id="scriptText" spellcheck="false" placeholder="JavaScript 脚本，例如：&#10;bh.reset();&#10;await bh.importStep('bh_hollow_box.step');&#10;const b = bh.blockOnSolid('V0');"></textarea>
+        <div class="row"><button id="btnScriptRun" class="primary" title="Ctrl+Enter">运行脚本</button><button id="btnScriptApi">接口列表</button></div>
+        <pre id="scriptOut"></pre>
+        <h4>操作录制</h4>
+        <p class="hint">界面上的每一步操作都记成一行脚本，可以直接回放。导入的文件按文件名引用：示例模型和本次打开页面后导入过的文件可用。</p>
+        <textarea id="scriptRec" readonly spellcheck="false"></textarea>
+        <div class="row"><button id="btnRecCopy">复制到编辑器</button><button id="btnRecSave">保存</button><button id="btnRecClear">清空</button></div>
+      </section>
+    </aside>
+
+    <div id="view">
+      <canvas id="cv"></canvas>
+      <div id="filters">
+        <span>选择</span>
+        <button data-f="tv" class="on" title="块顶点 (1)">顶点</button>
+        <button data-f="te" class="on" title="块边 (2)">边</button>
+        <button data-f="tf" class="on" title="块面 (3)">块面</button>
+        <button data-f="tb" title="块 (4)">块</button>
+        <i></i>
+        <button data-f="gp" title="几何点 (5)">几何点</button>
+        <button data-f="gc" title="几何线 (6)">几何线</button>
+        <button data-f="gs" title="几何面 (7)">几何面</button>
+        <button data-f="gv" title="几何体 (8)">几何体</button>
+        <i></i>
+        <button id="btnClearSel" title="Esc">清空选择</button>
+      </div>
+      <div id="playbar" hidden>
+        <div class="pbrow">
+          <b>步骤回放</b>
+          <button id="pbFirst">首步</button><button id="pbPrev" title="←">上一步</button><button id="pbPlay">播放</button><button id="pbNext" title="→">下一步</button><button id="pbLast">末步</button>
+          <input type="range" id="pbSlider" min="0" max="0" step="1" value="0">
+          <select id="pbList"></select>
+          <select id="pbSpeed" title="播放速度"><option value="2000">慢</option><option value="1100" selected>中</option><option value="500">快</option></select>
+          <button id="pbCont" title="丢弃后面的步骤，从当前这一步继续操作">从此步继续</button>
+        </div>
+        <div class="pbrow"><span id="pbInfo"></span><code id="pbLine"></code></div>
+      </div>
+      <div id="status"></div>
+      <div id="drop">松开以导入几何文件</div>
+    </div>
+
+    <aside id="right">
+      <h4>已选 <span id="selCount"></span></h4>
+      <div id="selList"></div>
+      <h4>信息</h4>
+      <pre id="info">未选择</pre>
+      <h4>块列表</h4>
+      <div id="blockList"></div>
+      <h4>操作记录</h4>
+      <div id="log"></div>
+    </aside>
+  </div>
+</div>
+<div id="help" hidden>
+  <div class="box">
+    <h3>操作说明</h3>
+    <p><b>视图</b>：左键拖动旋转，右键或 Shift+左键拖动平移，滚轮缩放。</p>
+    <p><b>选择</b>：单击实体加入/移出选择，点空白处或 Esc 清空。视图上方的过滤器决定能选中哪类实体（数字键 1–8 切换）。</p>
+    <p><b>流程</b>：导入几何 → 在几何体上建块 → 切分 / O 型切分 / 删除块，让块结构贴合形状 → 把顶点、边、面关联到几何 → 设置段数与分布 → 生成网格 → 检查质量 → 导出 BDF。</p>
+    <p><b>共形</b>：所有块共用顶点，切分会贯穿整层块，段数按层自动保持一致。</p>
+    <p><b>脚本</b>：“脚本”页可以写 JavaScript 脚本驱动全部操作（接口见“接口列表”），界面操作会自动录制成脚本。</p>
+    <p><b>步骤回放</b>：每执行一步操作或一条脚本命令都会存一份快照。视图下方的回放条可以逐步查看块结构是怎么一步步切出来的，橙色标出这一步新增或改动的边、顶点和面。</p>
+    <p><b>快捷键</b>：Ctrl+Z 撤销，Ctrl+Y 重做，Delete 删除所选块，F 适应窗口。</p>
+    <button id="btnHelpClose">关闭</button>
+  </div>
+</div>
+<script src="../vendor/three.min.js"></script>
+<script src="../vendor/occt-import-js.js"></script>
+<script src="../build/wasm_b64.js"></script>
+<script src="../build/models_b64.js"></script>
+<script src="../build/scripts.js"></script>
+<script src="geom.js"></script>
+<script src="topo.js"></script>
+<script src="mesh.js"></script>
+<script src="script.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

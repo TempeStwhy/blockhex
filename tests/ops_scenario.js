@@ -1,0 +1,78 @@
+  S.ops = async function () {
+    const ok = (name, cond, info) => say((cond ? 'PASS ' : 'FAIL ') + name + '  [' + (info === undefined ? lastLog() : info) + ']');
+    const nB = () => Object.keys(m.st.blocks).length, nV = () => Object.keys(m.st.verts).length;
+    const edgesAlong = ax => [...m.derive().edges.keys()].filter(k => { const [a, b] = BH.parseKey(k), d = V.sub(m.vp(a), m.vp(b)); return Math.abs(d[ax]) > 1e-9 && [0, 1, 2].every(c => c === ax || Math.abs(d[c]) < 1e-9); });
+    const pick = list => { A.clearSel(); list.forEach(s => A.toggleSel(s)); };
+    const gid = id => document.getElementById(id);
+    await A.importBytes('bh_hollow_box.step', Uint8Array.from(atob(window.BH_TEST_STEP['bh_hollow_box.step']), c => c.charCodeAt(0)));
+    A.OPS.opBlockOnSolid();
+    A.OPS.opAutoAll();
+    ok('一键自动关联', lastLog().includes('顶点 8 / 边 12 / 面 6'));
+    pick([{ type: 'te', id: edgesAlong(0)[0], t: 0.1 }]); setv('inEdgeN', 6); A.OPS.opEdgeN();
+    ok('段数按层传播', edgesAlong(0).every(k => m.N(k) === 6) && edgesAlong(1).every(k => m.N(k) === 10), edgesAlong(0).map(k => m.N(k)).join(','));
+    gid('inLaw').value = 'geo'; setv('inLawR', 1.5); A.OPS.opLaw();
+    ok('等比分布(平行边同步)', Object.keys(m.st.eLaw).length === 4, Object.keys(m.st.eLaw).length + ' 条边带分布律');
+    const from0 = m.st.eLaw[edgesAlong(0)[0]].from; A.OPS.opLawRev();
+    ok('分布反向', m.st.eLaw[edgesAlong(0)[0]].from !== from0);
+    for (const t of ['bigeo', 'hyp', 'beta', 'uni']) {
+      gid('inLaw').value = t; setv('inLawS1', 0.02); setv('inLawS2', 0.05); A.OPS.opLaw();
+      if (t !== 'uni') { A.OPS.opMesh(); ok('分布律 ' + t + ' 网格', m.mesh && m.mesh.nneg === 0 && m.mesh.ne === 600); }
+    }
+    ok('恢复均匀', Object.keys(m.st.eLaw).length === 0);
+    A.clearSel(); setv('inSize', 0.25); A.OPS.opSize();
+    ok('按尺寸设段数', edgesAlong(0).every(k => m.N(k) === 4) && edgesAlong(2).every(k => m.N(k) === 4), edgesAlong(0).map(k => m.N(k)).join(','));
+    pick([{ type: 'tf', id: m.boundary().faces.find(k => near(faceCenter(k), [1, .5, .5])) }]); setv('inExtD', 1); setv('inExtN', 3); A.OPS.opExtrude();
+    ok('拉伸面', nB() === 2 && nV() === 12);
+    pick([{ type: 'tb', id: Math.max(...Object.keys(m.st.blocks).map(Number)) }]); setv('inGroup', 'EXT'); A.OPS.opGroup(); A.OPS.opHide();
+    ok('分组+隐藏', A.hidden.size === 1 && Object.values(m.st.blocks).some(b => b.g === 'EXT'), 'hidden ' + [...A.hidden]);
+    A.OPS.opShowAll();
+    pick([{ type: 'tb', id: Math.max(...Object.keys(m.st.blocks).map(Number)) }]); A.OPS.opDelete();
+    ok('删除块', nB() === 1 && nV() === 8);
+    [['bx0', 1], ['by0', 0], ['bz0', 0], ['bx1', 2], ['by1', 1], ['bz1', 1]].forEach(([k, v]) => setv(k, v)); A.OPS.opBlockBox();
+    ok('第二个块(未粘合)', nB() === 2 && nV() === 16);
+    A.clearSel(); setv('inGlueTol', '1e-6'); A.OPS.opGlue();
+    ok('粘合重合顶点', nV() === 12 && lastLog().includes('4 对'));
+    A.OPS.opMesh(); ok('粘合后网格共形', m.mesh && m.mesh.nneg === 0, m.mesh && (m.mesh.ne + ' hex ' + m.mesh.nn + ' nodes'));
+    [['bx0', 3], ['bx1', 4]].forEach(([k, v]) => setv(k, v)); A.OPS.opBlockBox();
+    const loopAt = x => { const f = m.boundary().faces.find(k => near(faceCenter(k), [x, .5, .5])); return m.derive().faces.get(f).loop; };
+    const la = loopAt(2), lb = la.map(v => vAt([3, m.vp(v)[1], m.vp(v)[2]]));
+    pick(la.concat(lb).map(v => ({ type: 'tv', id: v }))); A.OPS.opBlock8();
+    ok('由8顶点建块(桥接)', nB() === 4);
+    A.OPS.opMesh(); ok('4 块网格', m.mesh && m.mesh.nneg === 0, m.mesh && (m.mesh.ne + ' hex qmin ' + m.mesh.qmin.toFixed(3)));
+    const v0 = vAt([4, 1, 1]), v1 = vAt([4, 0, 1]);
+    pick([{ type: 'tv', id: v0 }, { type: 'tv', id: v1 }]); A.OPS.opMerge2();
+    ok('同块顶点合并被拒绝(不支持退化块)', lastLog().includes('退化'));
+    pick([{ type: 'tv', id: v0 }]); gid('ckX').checked = true; setv('inVX', 4.3); setv('inVY', 1.2); setv('inVZ', 0.9); A.OPS.opSetCoord();
+    ok('改坐标', near(m.vp(v0), [4.3, 1.2, 0.9]));
+    pick([vAt([3, 0, 0]), vAt([4, 0, 0]), v0].map(v => ({ type: 'tv', id: v }))); A.OPS.opAlign();
+    ok('对齐', Math.abs(m.vp(v0)[1]) < 1e-9 && Math.abs(m.vp(v0)[2]) < 1e-9, m.vp(v0).join(','));
+    gid('btnUndo').click(); gid('btnUndo').click();
+    ok('撤销2步', near(m.vp(v0), [4, 1, 1]), m.vp(v0).join(','));
+    A.clearSel(); gid('ckDrag').checked = true;
+    {
+      const s = A.toScreen(m.vp(v0)), r = cv.getBoundingClientRect();
+      const ev = (t, dx) => cv.dispatchEvent(new PointerEvent(t, { clientX: r.left + s[0] + dx, clientY: r.top + s[1], button: 0, bubbles: true, pointerId: 1 }));
+      ev('pointerdown', 0); ev('pointermove', 20); ev('pointermove', 40); ev('pointerup', 40);
+    }
+    gid('ckDrag').checked = false;
+    ok('拖动顶点', V.dist(m.vp(v0), [4, 1, 1]) > 1e-3 && lastLog().includes('拖动顶点'), m.vp(v0).map(x => x.toFixed(3)).join(','));
+    gid('btnUndo').click();
+    A.clearSel(); setv('inTx', 1); A.OPS.opTranslate(); ok('平移', !!vAt([5, 1, 1]));
+    setv('inRotAng', 90); A.OPS.opRotate(); ok('旋转 Z 90°', !!vAt([-1, 5, 1]));
+    setv('inScale', 2); A.OPS.opScale(); ok('缩放 ×2', !!vAt([-2, 10, 2]));
+    A.OPS.opMirror(); ok('镜像 X=0', !!vAt([2, 10, 2]));
+    A.OPS.opMesh(); ok('变换后网格有效', m.mesh && m.mesh.nneg === 0 && m.mesh.qmin > 0.99, m.mesh && ('qmin ' + m.mesh.qmin.toFixed(3)));
+    const ne = m.mesh.ne;
+    A.OPS.opSmooth(); ok('光顺', m.mesh.nneg === 0);
+    setv('inQThr', 0.5); A.OPS.opQThr(); gid('inColor').value = 'b'; gid('inColor').dispatchEvent(new Event('change'));
+    A.OPS.opVTK(); ok('导出 VTK', A.lastDownload.name === 'blockhex.vtk' && A.lastDownload.text.includes('CELL_TYPES ' + ne));
+    A.OPS.opBDF(); ok('导出 BDF', A.lastDownload.text.split('\n').filter(l => l.startsWith('PSOLID')).length >= 1);
+    const sess = JSON.stringify(Object.assign(m.toJSON(), { hidden: [] })), nb0 = nB(), nv0 = nV();
+    m.loadState({ verts: {}, blocks: {}, eN: {}, eLaw: {}, eA: {}, fA: {}, nv: 1, nb: 1, defN: 10 }); A.refreshAll();
+    await A.loadSession(sess);
+    ok('会话保存/读取', nB() === nb0 && nV() === nv0 && m.geom.surfaces.length === 7);
+    A.OPS.opMesh(); ok('读回后网格一致', m.mesh && m.mesh.ne === ne, m.mesh && m.mesh.ne + ' vs ' + ne);
+    pick([{ type: 'tf', id: m.boundary().faces[0] }]); A.OPS.opUnassoc(); ok('取消关联', !lastLog().includes('错误'));
+    A.OPS.opClearGeom(); ok('清空几何', m.geom.surfaces.length === 0);
+    say('errors in log: ' + document.querySelectorAll('#log .err').length + ' (预期 1：退化合并被拒绝)');
+  };

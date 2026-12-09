@@ -1,0 +1,225 @@
+  function geomTarget() {
+    const g = sel.filter(s => s.type === 'gp' || s.type === 'gc' || s.type === 'gs');
+    if (g.length !== 1) throw new Error('请选择且只选择 1 个几何点 / 线 / 面作为目标（当前 ' + g.length + ' 个）');
+    return nameOf(g[0]);
+  }
+  function diag() { const b = sceneBox(); return V.dist(b[0], b[1]) || 1; }
+  const nameOf = s => PREFIX[s.type] + String(s.id).replace(/_/g, '-');
+  const N = type => sel.filter(s => s.type === type).map(nameOf);
+  const blocksOrVerts = () => { const b = N('tb'); return b.length ? b : N('tv'); };
+  const undef = a => a.length ? a : undefined;
+
+  // every UI operation goes through the script API so that it is recorded as one script line
+  const fileCache = {};
+  const scriptOut = [];
+  const api = BH.createScriptAPI(model, {
+    async loadGeometry(name, opts) {
+      const ex = window.BH_TEST_STEP || {};
+      const u8 = fileCache[name] || (ex[name] ? b64ToBytes(ex[name]) : null);
+      if (!u8) throw new Error('找不到几何文件 ' + name + '：浏览器里的脚本不能按路径读盘，请先用“导入几何”选一次这个文件，再运行脚本');
+      await importBytes(name, u8, false, opts.deflection);
+    },
+    download: (name, text) => download(name, text),
+    print(text) { scriptOut.push(text); $('scriptOut').textContent = scriptOut.join('\n'); },
+    reset() { sel.length = 0; hidden.clear(); rebuildGeom(); },
+    changed() { const t = $('scriptRec'); t.value = api.recorded.join('\n'); t.scrollTop = t.scrollHeight; }
+  });
+
+  const OPS = {
+    opBlockOnSolid: () => run('在几何体上建块', () => {
+      const vs = N('gv');
+      if (vs.length) vs.forEach(v => api.blockOnSolid(v)); else api.blockOnSolid();
+    }),
+    opBlockBox: () => run('按范围建块', () => {
+      api.block([num('bx0'), num('by0'), num('bz0')], [num('bx1'), num('by1'), num('bz1')]);
+      if (Object.keys(model.st.blocks).length === 1) { fit(); updateCamera(); }
+    }),
+    opBlock8: () => run('由 8 个顶点建块', () => { api.blockFromVertices(N('tv')); }),
+    opExtrude: () => run('拉伸面', () => {
+      const fs = N('tf');
+      if (!fs.length) throw new Error('请先选择外表面的块面');
+      const d = num('inExtD', '距离'), n = num('inExtN', '层数');
+      fs.forEach(f => api.extrude(f, d, n));
+    }),
+    opSplit: () => run('切分', () => {
+      const es = N('te');
+      if (es.length !== 1) throw new Error('请选择 1 条边');
+      return '新增 ' + api.split(es[0], num('inSplitT', '比例')).blocks.length + ' 个块';
+    }),
+    opOgrid: () => run('O 型切分', () => {
+      const r = api.ogrid(N('tb'), N('tf'), num('inOgK', '比例'), num('inOgN', '层数'));
+      return '新增 ' + r.ring.length + ' 个环绕块，中心块 ' + r.inner.join(' ');
+    }),
+    opDelete: () => run('删除块', () => { api.deleteBlocks(N('tb')); }),
+    opMerge2: () => run('合并顶点', () => {
+      const v = N('tv');
+      if (v.length !== 2) throw new Error('请选择 2 个顶点');
+      api.mergeVertices(v[0], v[1]);
+    }),
+    opGlue: () => run('粘合重合顶点', () => '合并 ' + api.glue(num('inGlueTol', '容差'), undef(N('tv'))) + ' 对'),
+    opGroup: () => run('设置分组', () => { api.setGroup(N('tb'), $('inGroup').value.trim()); }),
+    opHide: () => { ids('tb').forEach(b => hidden.add(b)); sel.length = 0; refreshAll(); },
+    opShowAll: () => { hidden.clear(); refreshAll(); },
+
+    opSetCoord: () => run('修改坐标', () => {
+      const c = {};
+      [['ckX', 'inVX', 'x'], ['ckY', 'inVY', 'y'], ['ckZ', 'inVZ', 'z']].forEach(([ck, inp, k]) => { if ($(ck).checked) c[k] = num(inp); });
+      api.setCoord(N('tv'), c);
+    }),
+    opAlign: () => run('对齐顶点', () => {
+      const v = N('tv');
+      if (v.length < 3) throw new Error('请选择至少 3 个顶点（前两个为基准）');
+      api.align(v.slice(2), v[0], v[1]);
+    }),
+    opProject: () => run('投影顶点', () => '移动 ' + api.project(undef(N('tv'))) + ' 个顶点'),
+    opTranslate: () => run('平移', () => { api.translate([num('inTx'), num('inTy'), num('inTz')], undef(blocksOrVerts())); }),
+    opRotate: () => run('旋转', () => { api.rotate('xyz'[$('inRotAxis').selectedIndex], num('inRotAng', '角度'), undef(blocksOrVerts())); }),
+    opScale: () => run('缩放', () => { api.scale(num('inScale', '比例'), undef(blocksOrVerts())); }),
+    opMirror: () => run('镜像', () => { api.mirror('xyz'[+$('inMirror').value], undef(blocksOrVerts())); }),
+
+    opAssoc: () => run('关联', () => {
+      const t = geomTarget(), nv = N('tv'), ne = N('te'), nf = N('tf');
+      if (!nv.length && !ne.length && !nf.length) throw new Error('请先选择拓扑顶点、边或面');
+      api.associate(nv.concat(ne, nf), t, $('ckMove').checked);
+      return nv.length + ' 顶点 / ' + ne.length + ' 边 / ' + nf.length + ' 面 → ' + ({ P: '几何点 ', C: '几何线 ', S: '几何面 ' }[t[0]]) + t;
+    }),
+    opUnassoc: () => run('取消关联', () => {
+      const e = N('tv').concat(N('te'), N('tf'));
+      if (!e.length) throw new Error('请先选择拓扑顶点、边或面');
+      api.unassociate(e);
+    }),
+    opAutoV: () => run('顶点自动关联', () => '关联 ' + api.autoAssocVertices(num('inAssocTol', '容差'), undef(N('tv')), $('ckMove').checked) + ' 个顶点'),
+    opAutoE: () => run('边自动关联', () => '关联 ' + api.autoAssocEdges(undef(N('te'))) + ' 条边'),
+    opAutoF: () => run('面自动关联', () => '关联 ' + api.autoAssocFaces(undef(N('tf'))) + ' 个面'),
+    opAutoAll: () => run('一键自动关联', () => {
+      const r = api.autoAssociate(num('inAssocTol', '容差'), $('ckMove').checked);
+      return '顶点 ' + r.vertices + ' / 边 ' + r.edges + ' / 面 ' + r.faces;
+    }),
+
+    opDefN: () => run('默认段数', () => { api.setDefaultN(num('inDefN', '段数')); }),
+    opEdgeN: () => run('设置段数', () => { api.setN(N('te'), num('inEdgeN', '段数')); }),
+    opSize: () => run('按尺寸设段数', () => { api.setSize(num('inSize', '单元尺寸'), undef(N('te'))); }),
+    opLaw: () => run('设置分布律', () => {
+      const es = sel.filter(s => s.type === 'te');
+      const type = $('inLaw').value, law = { type };
+      if (type === 'geo' || type === 'bigeo') law.r = num('inLawR');
+      if (type === 'bigeo') law.r2 = num('inLawR2');
+      if (type === 'hyp') { law.s1 = num('inLawS1'); law.s2 = num('inLawS2'); }
+      if (type === 'beta') law.beta = num('inLawB');
+      const from = es.map(s => { const [a, b] = parseKey(s.id); return 'N' + (s.t != null && s.t > 0.5 ? b : a); });
+      api.setLaw(es.map(nameOf), law, { parallel: $('ckLawPar').checked, from });
+      if (!show.en) { show.en = true; document.querySelector('[data-show=en]').checked = true; }
+    }),
+    opLawRev: () => run('反向', () => { api.reverseLaw(N('te')); }),
+
+    opMesh: () => run('生成网格', () => {
+      const t0 = performance.now(), m = api.mesh(undef(N('tb')));
+      return m.hexa + ' 个六面体 / ' + m.nodes + ' 个节点，最小质量 ' + m.qmin.toFixed(3) + (m.negative ? '，负体积 ' + m.negative + ' 个' : '') + '，用时 ' + ((performance.now() - t0) / 1000).toFixed(2) + ' s';
+    }),
+    opMeshClear: () => run('清除网格', () => { api.clearMesh(); }),
+    opSmooth: () => run('光顺', () => { const q0 = model.mesh ? model.mesh.qmin : 0; const m = api.smooth(num('inSmooth', '迭代')); return '最小质量 ' + q0.toFixed(3) + ' → ' + m.qmin.toFixed(3); }),
+    opQThr: () => { view.qthr = parseFloat($('inQThr').value) || 1; rebuildMesh(); },
+
+    opBDF: () => run('导出 BDF', () => { const r = api.exportBDF('blockhex.bdf', { E: $('inE').value, nu: $('inNu').value, rho: $('inRho').value }); return r.grid + ' GRID / ' + r.chexa + ' CHEXA'; }),
+    opVTK: () => run('导出 VTK', () => { api.exportVTK('blockhex.vtk'); }),
+    opSave: () => saveSession(), opOpen: () => $('fileSession').click(),
+    opImport: () => $('fileStep').click(),
+    opClearGeom: () => { api.clearGeometry(); refreshAll(); log('已清空几何，原有的几何关联和撤销记录一并清除'); }
+  };
+
+  let lastDownload = null;
+  function download(name, text) {
+    lastDownload = { name, text };
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'application/octet-stream' }));
+    a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+
+  // ------------------------------------------------------------------ scripts
+  let scriptBusy = false;
+  async function runScript(code) {
+    if (scriptBusy) return false;
+    scriptBusy = true;
+    scriptOut.length = 0; $('scriptOut').textContent = '';
+    const t0 = performance.now();
+    let ok = true;
+    try {
+      await api.run(code);
+      refreshAll(); setView('fit');
+      log('脚本运行完成，用时 ' + ((performance.now() - t0) / 1000).toFixed(2) + ' s');
+    } catch (e) {
+      ok = false;
+      const m = /<anonymous>:(\d+):\d+/.exec(e.stack || '');
+      const where = m ? '（脚本第 ' + (+m[1] - 2) + ' 行）' : '';
+      scriptOut.push('错误' + where + '：' + e.message); $('scriptOut').textContent = scriptOut.join('\n');
+      refreshAll();
+      log('脚本出错' + where + '：' + e.message, true);
+    }
+    scriptBusy = false;
+    return ok;
+  }
+
+  // ------------------------------------------------------------------ import / session
+  const b64ToBytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  function bytesToB64(u8) {
+    let s = '';
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+  async function getOcct() {
+    if (!occt) {
+      log('正在初始化 OpenCascade 内核…');
+      occt = await occtimportjs({ wasmBinary: b64ToBytes(window.OCCT_WASM_B64) });
+    }
+    return occt;
+  }
+  async function importBytes(name, u8, silent, deflection) {
+    const oc = await getOcct();
+    const prm = { linearDeflectionType: 'bounding_box_ratio', linearDeflection: deflection > 0 ? +deflection : parseFloat($('inDefl').value), angularDeflection: 0.1 };
+    const ext = name.toLowerCase().split('.').pop();
+    const res = ext === 'igs' || ext === 'iges' ? oc.ReadIgesFile(u8, prm) : ext === 'brep' ? oc.ReadBrepFile(u8, prm) : oc.ReadStepFile(u8, prm);
+    if (!res || !res.success || !res.meshes.length) throw new Error('无法读取 ' + name);
+    const n0 = model.geom.solids.length;
+    BH.buildGeometry(res, name, model.geom);
+    model.sources.push({ name, b64: bytesToB64(u8) });
+    fileCache[name] = u8;
+    rebuildGeom();
+    const d = diag();
+    $('inAssocTol').value = fmt(d * 1e-3); $('inSize').value = fmt(d / 20);
+    const b = model.geom.bbox;
+    ['bx0', 'by0', 'bz0'].forEach((id, k) => { $(id).value = fmt(b[0][k]); });
+    ['bx1', 'by1', 'bz1'].forEach((id, k) => { $(id).value = fmt(b[1][k]); });
+    if (!silent) {
+      setView('fit'); refreshAll();
+      const g = model.geom, kinds = {};
+      g.surfaces.forEach(s => { kinds[FITNAME[s.fit.type]] = (kinds[FITNAME[s.fit.type]] || 0) + 1; });
+      log('导入 ' + name + '：' + (g.solids.length - n0) + ' 个体；曲面 ' + Object.entries(kinds).map(([k, v]) => k + ' ' + v).join('，'));
+    }
+  }
+  async function importFiles(files) {
+    for (const f of files) {
+      try { fileCache[f.name] = new Uint8Array(await f.arrayBuffer()); await api.importStep(f.name); }
+      catch (e) { log('导入 ' + f.name + ' 失败：' + e.message, true); }
+    }
+  }
+  function saveSession() {
+    const j = model.toJSON();
+    j.hidden = [...hidden];
+    download('blockhex_session.json', JSON.stringify(j));
+    log('会话已保存');
+  }
+  async function loadSession(text) {
+    try {
+      const j = JSON.parse(text);
+      if (j.format !== 'blockhex-1') throw new Error('不是 BlockHex 会话文件');
+      model.clearGeometry();
+      for (const s of j.sources || []) await importBytes(s.name, b64ToBytes(s.b64), true);
+      model.loadState(j.st);
+      hidden.clear(); (j.hidden || []).forEach(b => hidden.add(b));
+      sel.length = 0;
+      setView('fit'); refreshAll();
+      api.note('此处打开了会话文件，之前的录制不能用来重现当前状态');
+      log('会话已打开：' + Object.keys(model.st.blocks).length + ' 个块');
+    } catch (e) { log('打开会话失败：' + e.message, true); }
+  }

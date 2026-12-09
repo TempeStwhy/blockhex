@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>BlockHex core tests</title></head>
+<body><pre id="out">RUNNING</pre>
+<script src="../vendor/occt-import-js.js"></script>
+<script src="../build/wasm_b64.js"></script>
+<script src="../build/models_b64.js"></script>
+<script src="../src/geom.js"></script>
+<script src="../src/topo.js"></script>
+<script src="../src/mesh.js"></script>
+<script>
+(async function () {
+  const out = [], V = BH.V;
+  const log = s => out.push(s);
+  let fails = 0;
+  const check = (name, cond, info) => { if (!cond) fails++; log((cond ? 'PASS ' : 'FAIL ') + name + (info !== undefined ? '  [' + info + ']' : '')); };
+  const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  try {
+    // T1 single block
+    let m = new BH.Model();
+    m.createBlockBox([0, 0, 0], [2, 1, 1], '');
+    m.setDefaultN(4);
+    let mesh = BH.generateMesh(m);
+    check('T1 single block 4x4x4', mesh.ne === 64 && mesh.nn === 125, mesh.ne + ' hex ' + mesh.nn + ' nodes');
+    check('T1 quality = 1', Math.abs(mesh.qmin - 1) < 1e-9, mesh.qmin);
+
+    // T2 split
+    let key = [...m.derive().edges.keys()][0];
+    m.splitEdge(key, 0.5);
+    mesh = BH.generateMesh(m);
+    check('T2 split -> 2 blocks', Object.keys(m.st.blocks).length === 2 && mesh.ne === 64 && mesh.nn === 125, Object.keys(m.st.blocks).length + ' blocks ' + mesh.ne + ' hex ' + mesh.nn + ' nodes');
+    const long = [...m.derive().edges.keys()].find(k => { const [a, b] = BH.parseKey(k); return Math.abs(m.vp(a)[1] - m.vp(b)[1]) > 0.5; });
+    m.splitEdge(long, 0.25);
+    mesh = BH.generateMesh(m);
+    check('T2b second split -> 4 blocks, conformal', Object.keys(m.st.blocks).length === 4 && mesh.ne === 64 && mesh.nn === 125 && mesh.qmin > 0.99, Object.keys(m.st.blocks).length + ' blocks ' + mesh.ne + ' hex ' + mesh.nn + ' nodes qmin ' + mesh.qmin.toFixed(4));
+    m.undo(); m.undo();
+    check('T2c undo x2 -> 1 block', Object.keys(m.st.blocks).length === 1);
+
+    // T2d full o-grid on a single block
+    m.ogrid([+Object.keys(m.st.blocks)[0]], [], 0.5, 3);
+    mesh = BH.generateMesh(m);
+    check('T2d full O-grid -> 7 blocks', Object.keys(m.st.blocks).length === 7 && mesh.nneg === 0, Object.keys(m.st.blocks).length + ' blocks ' + mesh.ne + ' hex qmin ' + mesh.qmin.toFixed(4));
+    check('T2d hex count 64+6*48', mesh.ne === 64 + 6 * 16 * 3, mesh.ne);
+
+    // laws
+    const tg = BH.lawParams({ type: 'geo', r: 2 }, 3);
+    check('law geometric r=2', Math.abs(tg[1] - 1 / 7) < 1e-12 && Math.abs(tg[2] - 3 / 7) < 1e-12, tg.map(x => x.toFixed(4)).join(','));
+    const th = BH.lawParams({ type: 'hyp', s1: 0.01, s2: 0.05 }, 20, 1);
+    check('law hyperbolic end sizes', Math.abs(th[1] - 0.01) < 2e-3 && Math.abs(1 - th[19] - 0.05) < 8e-3, 'first ' + th[1].toFixed(4) + ' last ' + (1 - th[19]).toFixed(4));
+
+    // STEP import
+    const occt = await occtimportjs({ wasmBinary: b64(window.OCCT_WASM_B64) });
+    const prm = { linearUnit: 'millimeter', linearDeflectionType: 'bounding_box_ratio', linearDeflection: 0.0005, angularDeflection: 0.1 };
+    const load = name => {
+      const res = occt.ReadStepFile(b64(window.BH_TEST_STEP[name]), prm);
+      if (!res.success) throw new Error('STEP read failed ' + name);
+      return res;
+    };
+    const summary = g => g.solids.length + ' solids, ' + g.surfaces.length + ' surfaces (' + g.surfaces.map(s => s.fit.type).join(' ') + '), ' +
+      g.curves.length + ' curves (' + g.curves.map(c => c.type + (c.closed ? '*' : '')).join(' ') + '), ' + g.points.length + ' points';
+
+    m = new BH.Model();
+    BH.buildGeometry(load('bh_hollow_box.step'), 'bh_hollow_box.step', m.geom);
+    const g = m.geom;
+    log('hollow box geometry: ' + summary(g));
+    const cyl = g.surfaces.find(s => s.fit.type === 'cyl');
+    check('T3 geometry 7 surfaces / 14 curves / 8 points', g.surfaces.length === 7 && g.curves.length === 14 && g.points.length === 8);
+    check('T3 cylinder fit r=0.2', cyl && Math.abs(cyl.fit.r - 0.2) < 1e-6, cyl && cyl.fit.r);
+    check('T3 2 closed circle curves', g.curves.filter(c => c.type === 'circle' && c.closed).length === 2);
+
+    const b = m.createBlockOnSolid(0);
+    const D = m.derive();
+    const zFaces = [...D.faces.values()].filter(f => { const z = f.loop.map(v => m.vp(v)[2]); return Math.max(...z) - Math.min(...z) < 1e-9; }).map(f => f.key);
+    const r = m.ogrid([b], zFaces, 0.5, 5);
+    check('T3 O-grid with 2 excluded faces -> 5 blocks', Object.keys(m.st.blocks).length === 5, Object.keys(m.st.blocks).length);
+    m.deleteBlocks(r.inner);
+    const inner = m.boundary().faces.filter(k => { const c = V.mean(m.derive().faces.get(k).loop.map(v => m.vp(v))); return Math.abs(c[0] - 0.5) < 0.3 && Math.abs(c[1] - 0.5) < 0.3 && Math.abs(c[2] - 0.5) < 0.1; });
+    check('T3 4 inner faces', inner.length === 4, inner.length);
+    m.associate({ faces: inner }, { t: 'S', id: cyl.id }, true);
+    mesh = BH.generateMesh(m);
+    check('T3 mesh = Magix3D reference (2000 hex / 2640 nodes)', mesh.ne === 2000 && mesh.nn === 2640, mesh.ne + ' hex ' + mesh.nn + ' nodes');
+    check('T3 no inverted element', mesh.nneg === 0, 'qmin ' + mesh.qmin.toFixed(4) + ' qavg ' + mesh.qavg.toFixed(4));
+    let dev = 0, cnt = 0;
+    for (const k of inner) {
+      const fg = mesh.fgrid.get(k);
+      for (const n of fg.ids) { cnt++; dev = Math.max(dev, Math.abs(Math.hypot(mesh.X[3 * n] - 0.5, mesh.X[3 * n + 1] - 0.5) - 0.2)); }
+    }
+    check('T3 hole nodes on cylinder', dev < 1e-9, cnt + ' nodes, max |r-0.2| = ' + dev.toExponential(2));
+    let vol = 0;
+    for (let e = 0; e < mesh.ne; e++) {
+      const P = i => { const n = mesh.hex[8 * e + i]; return [mesh.X[3 * n], mesh.X[3 * n + 1], mesh.X[3 * n + 2]]; };
+      const c = V.mean([0, 1, 2, 3, 4, 5, 6, 7].map(P));
+      for (const f of [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]) {
+        const q = f.map(P), fc = V.mean(q);
+        for (let i = 0; i < 4; i++) vol += V.dot(V.cross(V.sub(q[i], c), V.sub(q[(i + 1) % 4], c)), V.sub(fc, c)) / 6;
+      }
+    }
+    const exact = 1 - Math.PI * 0.04;
+    check('T3 mesh volume ~ 1 - pi r^2', Math.abs(vol - exact) < 2e-3, vol.toFixed(5) + ' vs ' + exact.toFixed(5));
+    const bdf = BH.exportBDF(m).split('\n');
+    const ng = bdf.filter(l => l.startsWith('GRID*')).length, nh = bdf.filter(l => l.startsWith('CHEXA')).length;
+    check('T3 BDF cards', ng === 2640 && nh === 2000 && bdf.every(l => l.length <= 80) && bdf.includes('ENDDATA'), ng + ' GRID* ' + nh + ' CHEXA');
+    log('BDF sample: ' + bdf.find(l => l.startsWith('GRID*')) + ' | ' + bdf.find(l => l.startsWith('CHEXA')));
+    BH.smoothMesh(m, 5);
+    check('T3 smoothing keeps validity', m.mesh.nneg === 0, 'qmin ' + m.mesh.qmin.toFixed(4) + ' qavg ' + m.mesh.qavg.toFixed(4));
+
+    // auto association on the same model, from scratch
+    const m2 = new BH.Model();
+    m2.geom = m.geom;
+    const b2 = m2.createBlockOnSolid(0);
+    const aa = m2.autoAssociateAll(1e-4, true);
+    check('T4 auto association of bbox block', aa.nv === 8 && aa.ne === 12 && aa.nf === 6, JSON.stringify(aa));
+
+    for (const name of ['bh_tee.step', 'pipetee.stp']) {
+      const mt = new BH.Model();
+      BH.buildGeometry(load(name), name, mt.geom);
+      log(name + ' geometry: ' + summary(mt.geom));
+    }
+  } catch (e) {
+    fails++; log('EXCEPTION ' + (e && e.stack || e));
+  }
+  log(fails ? 'RESULT: ' + fails + ' FAILED' : 'RESULT: ALL PASS');
+  document.getElementById('out').textContent = out.join('\n');
+  document.title = 'DONE';
+})();
+</script></body></html>
