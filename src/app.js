@@ -420,11 +420,26 @@
     rebuildHighlight();
   }
 
+  // distance of the boundary nodes to the geometry, measured once per mesh (a smoothed or regenerated mesh is a new object)
+  const devCache = new WeakMap();
+  function deviationText(mesh) {
+    if (!devCache.has(mesh)) {
+      let t;
+      try {
+        const d = api.surfaceDeviation();
+        t = d.nodes ? '到几何面最大距离 ' + (d.max < 1e-12 ? '0' : d.max.toExponential(2)) + '\n  ' + d.nodes + ' 个边界节点，' + (d.exact ? '按原始几何' : '自由曲面按三角网格')
+          : '到几何面最大距离 —（边界面未关联几何面）';
+      } catch (e) { t = '到几何面最大距离 —（' + e.message + '）'; }
+      devCache.set(mesh, t);
+    }
+    return devCache.get(mesh);
+  }
+
   function refreshQuality() {
     const mesh = model.mesh, box = $('qualHist');
     box.textContent = '';
     if (!mesh) { $('qualText').textContent = '尚未生成网格'; return; }
-    $('qualText').textContent = '节点 ' + mesh.nn + '   六面体 ' + mesh.ne + '\n最小 ' + mesh.qmin.toFixed(4) + '   平均 ' + mesh.qavg.toFixed(4) + '\n负体积单元 ' + mesh.nneg;
+    $('qualText').textContent = '节点 ' + mesh.nn + '   六面体 ' + mesh.ne + '\n最小 ' + mesh.qmin.toFixed(4) + '   平均 ' + mesh.qavg.toFixed(4) + '\n负体积单元 ' + mesh.nneg + '\n' + deviationText(mesh);
     const h = BH.qualityHistogram(mesh, 10), mx = Math.max(1, h.neg, ...h.bins);
     const bar = (n, cls, tip) => { const d = document.createElement('div'); d.style.height = Math.max(1, 60 * n / mx) + 'px'; d.className = cls; d.title = tip + '：' + n; box.appendChild(d); };
     bar(h.neg, 'neg', '≤0');
