@@ -11,9 +11,10 @@
     '  bh.edgeBetween(N1,N2)   两个顶点之间的边',
     '  bh.vertices(f) bh.edges(f) bh.faces(f) bh.boundaryFaces(f) bh.blocks(f)   f(中心点, 信息) 返回 true 的实体',
     '  bh.surfaces({type:"cyl",axis:"z",r:0.2}) bh.curves({type:"circle",closed:true}) bh.points() bh.solids()',
-    '  bh.surfaceAt(p) bh.curveAt(p) bh.pointAt(p)',
+    '  bh.surfaceAt(p) bh.curveAt(p) bh.pointAt(p) bh.surfaceInfo(S) bh.curveInfo(C) bh.closestOn(S或C,p) → {p,d} bh.curvePoint(C,s)',
     '  bh.pos(N) bh.center(实体) bh.bbox(V?) bh.assoc(实体) bh.describe() bh.counts()',
     '【几何】 await bh.importStep(文件名,{deflection}) bh.reset() bh.clearGeometry()',
+    '         bh.joinSurfaces([S]) bh.joinCurves([C])   把碎面 / 首尾相连的碎线合并成一个几何面 / 线，返回新名字',
     '【建块】 bh.blockOnSolid(V?) bh.block(min,max,组名?) bh.blockFromVertices([8个N]) bh.extrude(F,距离,层数)',
     '【切分】 bh.split(E,比例,起点N?) bh.splitAt(E,p) bh.ogrid([B],[排除F],比例,层数)',
     '【删改】 bh.deleteBlocks([B]) bh.mergeVertices(保留N,并入N) bh.glue(容差,[N]?) bh.setGroup([B],组名)',
@@ -92,6 +93,7 @@
       if (!m) throw bad(x, '几何点/线/面');
       const arr = { P: model.geom.points, C: model.geom.curves, S: model.geom.surfaces }[m[1]];
       if (!arr[+m[2]]) throw bad(x, '几何实体');
+      if (arr[+m[2]].dead) throw new Error(s + ' 已被合并到别的几何实体里');
       return { t: m[1], id: +m[2] };
     }
     function solidId(x) {
@@ -156,16 +158,18 @@
     bh.boundaryFaces = f => faceList(f, true);
     bh.blocks = f => Object.keys(model.st.blocks).filter(id => !f || f(bCenter(id), { name: bName(id), group: model.st.blocks[id].g, verts: model.st.blocks[id].v.map(vName) })).map(bName);
 
+    const live = x => !x.dead;
     const AX = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
     const axisVec = a => typeof a === 'string' ? AX[a.toLowerCase()] : V.norm(a);
     const close = (a, b) => Math.abs(a - b) <= 1e-3 * Math.max(Math.abs(a), Math.abs(b), 1e-30);
     function surfInfo(s) {
       const f = s.fit;
-      return { name: 'S' + s.id, type: f.type, r: f.r, axis: f.a || f.n, origin: f.o, center: s.center.slice(), bbox: s.bbox, solid: 'V' + s.solid };
+      return { name: 'S' + s.id, type: f.type, r: f.r, axis: f.a || f.n, origin: f.o, center: s.center.slice(), bbox: s.bbox, solid: 'V' + s.solid,
+        curves: s.curves.filter(c => !model.geom.curves[c].dead).map(c => 'C' + c), parts: (s.parts || []).map(p => 'S' + p) };
     }
     function curveInfo(c) {
       return { name: 'C' + c.id, type: c.type, closed: c.closed, length: c.length, r: c.prm ? c.prm.r : undefined, center: V.mean(c.pts),
-        surfaces: c.surfs.map(s => 'S' + s), ends: c.ends.map(p => 'P' + p), solid: 'V' + c.solid };
+        surfaces: c.surfs.map(s => 'S' + s), ends: c.ends.map(p => 'P' + p), solid: 'V' + c.solid, parts: (c.parts || []).map(p => 'C' + p) };
     }
     function match(info, flt) {
       if (!flt) return true;
@@ -176,14 +180,23 @@
       if (flt.axis && !(info.axis && Math.abs(V.dot(V.norm(info.axis), axisVec(flt.axis))) > 0.999)) return false;
       return true;
     }
-    bh.surfaces = flt => model.geom.surfaces.map(surfInfo).filter(i => match(i, flt)).map(i => i.name);
-    bh.curves = flt => model.geom.curves.map(curveInfo).filter(i => match(i, flt)).map(i => i.name);
+    bh.surfaces = flt => model.geom.surfaces.filter(live).map(surfInfo).filter(i => match(i, flt)).map(i => i.name);
+    bh.curves = flt => model.geom.curves.filter(live).map(curveInfo).filter(i => match(i, flt)).map(i => i.name);
     bh.points = f => model.geom.points.filter(p => !f || f(p.p.slice())).map(p => 'P' + p.id);
     bh.solids = () => model.geom.solids.map(s => 'V' + s.id);
     bh.surfaceInfo = x => surfInfo(model.geom.surfaces[gRef(x).id]);
     bh.curveInfo = x => curveInfo(model.geom.curves[gRef(x).id]);
-    bh.surfaceAt = p => nearest(model.geom.surfaces.map(s => ['S' + s.id, BH.surfClosest(s, p).d]), p, '几何面');
-    bh.curveAt = p => nearest(model.geom.curves.map(c => ['C' + c.id, BH.curveProject(c, p).d]), p, '几何线');
+    bh.surfaceAt = p => nearest(model.geom.surfaces.filter(live).map(s => ['S' + s.id, BH.surfClosest(s, p).d]), p, '几何面');
+    bh.curveAt = p => nearest(model.geom.curves.filter(live).map(c => ['C' + c.id, BH.curveProject(c, p).d]), p, '几何线');
+    // nearest point of a geometric surface or curve (the same projection the associations use)
+    bh.closestOn = (x, p) => {
+      const r = gRef(x);
+      if (r.t === 'P') throw new Error('closestOn 需要几何面或几何线');
+      const q = r.t === 'S' ? BH.surfProject(model.geom.surfaces[r.id], p) : BH.curveProject(model.geom.curves[r.id], p).p;
+      return { p: q, d: V.dist(p, q) };
+    };
+    // point of a geometric curve at the fraction s (0..1) of its length
+    bh.curvePoint = (x, s) => { const r = gRef(x); if (r.t !== 'C') throw bad(x, '几何线'); return BH.curveEval(model.geom.curves[r.id], s); };
     bh.pointAt = p => nearest(model.geom.points.map(q => ['P' + q.id, V.dist(q.p, p)]), p, '几何点');
     bh.pos = x => { const c = String(x)[0]; return c === 'P' ? model.geom.points[gRef(x).id].p.slice() : vp(vId(x)).slice(); };
     bh.center = x => {
@@ -216,8 +229,8 @@
     bh.describe = () => {
       const L = [], g = model.geom;
       g.solids.forEach(s => L.push('V' + s.id + ' ' + s.file + ' 范围 ' + p4(s.bbox[0]) + ' ~ ' + p4(s.bbox[1])));
-      g.surfaces.map(surfInfo).forEach(i => L.push(i.name + ' ' + i.type + (i.r ? ' r=' + f4(i.r) : '') + (i.axis ? ' 轴/法向 ' + p4(i.axis) : '') + ' 中心 ' + p4(i.center)));
-      g.curves.map(curveInfo).forEach(i => L.push(i.name + ' ' + i.type + (i.closed ? ' 闭合' : '') + (i.r ? ' r=' + f4(i.r) : '') + ' 长 ' + f4(i.length) + ' 邻面 ' + i.surfaces.join(',') + ' 中心 ' + p4(i.center)));
+      g.surfaces.filter(live).map(surfInfo).forEach(i => L.push(i.name + ' ' + i.type + (i.r ? ' r=' + f4(i.r) : '') + (i.axis ? ' 轴/法向 ' + p4(i.axis) : '') + ' 中心 ' + p4(i.center) + (i.parts.length ? ' 由 ' + i.parts.join(',') + ' 合并' : '')));
+      g.curves.filter(live).map(curveInfo).forEach(i => L.push(i.name + ' ' + i.type + (i.closed ? ' 闭合' : '') + (i.r ? ' r=' + f4(i.r) : '') + ' 长 ' + f4(i.length) + ' 邻面 ' + i.surfaces.join(',') + ' 中心 ' + p4(i.center) + (i.parts.length ? ' 由 ' + i.parts.join(',') + ' 合并' : '')));
       g.points.forEach(p => L.push('P' + p.id + ' ' + p4(p.p)));
       return L.join('\n');
     };
@@ -239,7 +252,7 @@
           if (f.type === 'plane') d = Math.abs(V.dot(V.sub(p, f.o), f.n));
           else if (f.type === 'cyl') { const q = V.sub(p, f.o); d = Math.abs(V.len(V.sub(q, V.mul(f.a, V.dot(q, f.a)))) - f.r); }
           else if (f.type === 'sphere') d = Math.abs(V.dist(p, f.o) - f.r);
-          else d = BH.surfClosest(s, p).d;
+          else d = V.dist(p, BH.surfProject(s, p));
           if (d > dev) dev = d;
           n++;
         }
@@ -261,6 +274,14 @@
       if (host.reset) host.reset();
     });
     def('clearGeometry', () => { model.clearGeometry(); if (host.reset) host.reset(); });
+    const join = (t, what) => ents => {
+      const ids = list(ents).map(x => { const r = gRef(x); if (r.t !== t) throw bad(x, what); return r.id; });
+      const id = model.joinGeometry(t, ids);
+      if (host.geometryChanged) host.geometryChanged();
+      return t + id;
+    };
+    def('joinSurfaces', join('S', '几何面'));
+    def('joinCurves', join('C', '几何线'));
 
     def('blockOnSolid', v => {
       if (!model.geom.solids.length) throw new Error('请先导入几何');

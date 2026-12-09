@@ -46,6 +46,7 @@
         <h4>导入</h4>
         <div class="row"><label>三角化精度 <select id="inDefl"><option value="0.002">粗</option><option value="0.0005" selected>中</option><option value="0.0001">细</option></select></label></div>
         <div class="row"><button id="opImport">导入 STEP/IGES/BREP…</button><button id="opClearGeom">清空几何</button></div>
+        <div class="row"><button id="opJoinGeom" title="把选中的碎面合并成一个几何面，或把首尾相连的碎线合并成一条几何线；关联时可以整体当作目标">合并所选几何面 / 线</button></div>
         <p class="hint">也可以把文件直接拖进视图。导入后曲面自动识别为平面 / 圆柱 / 球（解析投影），其余按三角面最近点投影。</p>
         <h4>显示</h4>
         <div class="row wrap">

@@ -128,14 +128,15 @@
     for (const k of ['gs', 'gc', 'gp']) clearGroup(Gr[k]);
     const g = model.geom;
     for (const s of g.surfaces) {
+      if (s.dead) continue;
       const geo = bufGeo(new Float32Array(s.tri));
       geo.computeVertexNormals();
       const m = new THREE.Mesh(geo, M.gs);
       m.userData = { type: 'gs', id: s.id };
       Gr.gs.add(m);
     }
-    PK.gcurves = g.curves.map(c => ({ id: c.id, pl: c.pts }));
-    for (const c of g.curves) Gr.gc.add(new THREE.Line(bufGeo(c.pts), M.gc));
+    PK.gcurves = g.curves.filter(c => !c.dead).map(c => ({ id: c.id, pl: c.pts }));
+    for (const c of g.curves) if (!c.dead) Gr.gc.add(new THREE.Line(bufGeo(c.pts), M.gc));
     PK.gpts = g.points.map(p => ({ id: p.id, p: p.p }));
     if (g.points.length) Gr.gp.add(new THREE.Points(bufGeo(g.points.map(p => p.p)), M.gp));
     applyShow();
@@ -432,7 +433,7 @@
   // one snapshot per recorded command; viewing a step loads its snapshot, the last step is the live model
   const play = { steps: [], idx: -1, active: false, diff: null, timer: null };
   const STEPNAME = {
-    reset: '清空', clearGeometry: '清空几何', importStep: '导入几何', blockOnSolid: '在几何体上建块', block: '按范围建块', blockFromVertices: '由 8 个顶点建块',
+    reset: '清空', clearGeometry: '清空几何', importStep: '导入几何', joinSurfaces: '合并几何面', joinCurves: '合并几何线', blockOnSolid: '在几何体上建块', block: '按范围建块', blockFromVertices: '由 8 个顶点建块',
     extrude: '拉伸面生成块', split: '沿边切分', splitAt: '沿边切分', ogrid: 'O 型切分', deleteBlocks: '删除块', mergeVertices: '合并顶点', glue: '粘合重合顶点',
     setGroup: '设置分组', moveVertex: '移动顶点', setCoord: '修改顶点坐标', align: '对齐顶点', project: '顶点投影到几何', translate: '平移', rotate: '旋转',
     scale: '缩放', mirror: '镜像', associate: '关联几何', unassociate: '取消关联', autoAssocVertices: '顶点自动关联', autoAssocEdges: '边自动关联',
@@ -559,6 +560,7 @@
     download: (name, text) => download(name, text),
     print(text) { scriptOut.push(text); $('scriptOut').textContent = scriptOut.join('\n'); },
     reset() { sel.length = 0; hidden.clear(); rebuildGeom(); },
+    geometryChanged() { for (let i = sel.length - 1; i >= 0; i--) if (sel[i].type === 'gs' || sel[i].type === 'gc') sel.splice(i, 1); rebuildGeom(); },
     step(line, name) { pushStep(line, name); },
     changed() { const t = $('scriptRec'); t.value = api.recorded.join('\n'); t.scrollTop = t.scrollHeight; }
   });
@@ -662,6 +664,14 @@
     opVTK: () => run('导出 VTK', () => { api.exportVTK('blockhex.vtk'); }),
     opSave: () => saveSession(), opOpen: () => $('fileSession').click(),
     opImport: () => $('fileStep').click(),
+    opJoinGeom: () => run('合并几何', () => {
+      const s = N('gs'), c = N('gc');
+      if (s.length < 2 && c.length < 2) throw new Error('请先选择至少 2 个几何面，或至少 2 条首尾相连的几何线');
+      const r = [];
+      if (s.length >= 2) r.push(s.length + ' 个面 → ' + api.joinSurfaces(s));
+      if (c.length >= 2) r.push(c.length + ' 条线 → ' + api.joinCurves(c));
+      return r.join('，');
+    }),
     opClearGeom: () => { if (playbackGuard()) return; api.clearGeometry(); refreshAll(); log('已清空几何，原有的几何关联和撤销记录一并清除'); }
   };
 
@@ -757,6 +767,8 @@
       stopPlay();
       model.clearGeometry();
       for (const s of j.sources || []) await importBytes(s.name, b64ToBytes(s.b64), true);
+      for (const jn of j.joins || []) model.joinGeometry(jn.t, jn.ids);
+      rebuildGeom();
       model.loadState(j.st);
       hidden.clear(); (j.hidden || []).forEach(b => hidden.add(b));
       sel.length = 0;
