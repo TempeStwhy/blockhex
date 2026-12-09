@@ -262,6 +262,17 @@
       await A.runScript(recd);
       say('REPLAY of ' + recd.split('\n').length + ' recorded lines: ' + (m.mesh && sum(m.mesh) === s1 ? 'IDENTICAL mesh' : 'DIFFERENT') + '  ' + s1 + ' vs ' + (m.mesh ? sum(m.mesh) : 'no mesh'));
     }
+    if (m.mesh && prm.curvedev) {
+      // mesh nodes of the block edges associated with a geometric curve: largest distance to that curve
+      let dev = 0, nn = 0, ne = 0;
+      for (const [k, ids] of m.mesh.egrid) {
+        const as = m.st.eA[k];
+        if (!as || as.t !== 'C') continue;
+        ne++;
+        for (const id of ids) { nn++; dev = Math.max(dev, BH.curveProject(m.geom.curves[as.id], [m.mesh.X[3 * id], m.mesh.X[3 * id + 1], m.mesh.X[3 * id + 2]]).d); }
+      }
+      say('CURVEDEV ' + ne + ' edges on ' + new Set(Object.values(m.st.eA).filter(x => x.t === 'C').map(x => x.id)).size + ' curves, ' + nn + ' nodes, max distance ' + dev.toExponential(2));
+    }
     if (prm.step != null) A.showStep(+prm.step);
     if (prm.hide) { document.querySelector('[data-show=tf]').click(); document.querySelector('[data-show=gs]').click(); }
     if (prm.tab) document.querySelector('[data-tab=' + prm.tab + ']').click();

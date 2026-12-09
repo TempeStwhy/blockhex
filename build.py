@@ -34,5 +34,12 @@ if os.path.exists(os.path.join(D, 'src/app.js')):
 print('ok')
 if os.path.exists(os.path.join(D, 'BlockHex.html')):
     html = rd('BlockHex.html')
-    html = html.replace('</body>', '<script>\n' + rd('tests/auto.js') + '\n</script>\n</body>')
+    # models_local/ holds geometry that is not published (git-ignored): it goes into the test page only, never into
+    # BlockHex.html, so that the scripts written for it can be run and checked on this machine
+    local = ''
+    L = os.path.join(D, 'models_local')
+    for f in sorted(os.listdir(L)) if os.path.isdir(L) else []:
+        local += 'window.BH_TEST_STEP[%r]="%s";\n' % (f, base64.b64encode(rd('models_local/' + f, 'rb')).decode())
+        print('local model (test page only)', f)
+    html = html.replace('</body>', '<script>\n' + local + rd('tests/auto.js') + '\n</script>\n</body>')
     open(os.path.join(D, 'build/app_test.html'), 'w', encoding='utf-8').write(html)
