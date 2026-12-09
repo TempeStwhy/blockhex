@@ -14,11 +14,18 @@
     '  bh.surfaceAt(p) bh.curveAt(p) bh.pointAt(p)',
     '  bh.pos(N) bh.center(实体) bh.bbox(V?) bh.assoc(实体) bh.describe() bh.counts()',
     '【几何】 await bh.importStep(文件名,{deflection}) bh.reset() bh.clearGeometry()',
-    '【建块】 bh.blockOnSolid(V?) bh.block(min,max,组名?) bh.blockFromVertices([8个N]) bh.extrude(F,距离,层数)',
-    '【切分】 bh.split(E,比例,起点N?) bh.splitAt(E,p) bh.ogrid([B],[排除F],比例,层数)',
-    '【删改】 bh.deleteBlocks([B]) bh.mergeVertices(保留N,并入N) bh.glue(容差,[N]?) bh.setGroup([B],组名)',
-    '【顶点】 bh.moveVertex(N,p,投影?) bh.setCoord([N],{x,y,z}) bh.align([N],N1,N2) bh.project([N]?)',
-    '【变换】 bh.translate([dx,dy,dz],[B或N]?) bh.rotate("z",角度,…) bh.scale(k,…) bh.mirror("x",…)',
+    '【建块】 bh.blockOnSolid(V?,{mode:"box|structured|ogrid",ratio,n}) bh.block(min,max,组名?) bh.blockFromVertices([8个N]) bh.extrude(F,距离,层数)',
+    '         bh.copyBlocks([B],组名?,[dx,dy,dz]?) bh.extractBlocks([B],组名)',
+    '【切分】 bh.split(E,比例,起点N?,{only:[B或二维F]}) bh.splitAt(E,点或实体名,{only}) bh.extendSplit(B或F,边上的N) bh.splitEdgeOnly(E,比例)',
+    '         bh.ogrid([B],[排除F],比例,层数,{propagate:true}) bh.unrefine(B,E,系数)',
+    '【删改】 bh.deleteBlocks([B]) bh.deleteEntities([N/E/F/B],{keepLower}) bh.glue(容差,[N]?) bh.insertHole([F])',
+    '         bh.mergeVertices(保留N,并入N,取中点?) bh.fuseEdges(E1,E2,取中点?) bh.fuseFaces(F1,F2,取中点?)  同一块内合并得到退化块',
+    '         bh.fuseBlocks(B1,B2) bh.joinEdges(E1,E2)',
+    '【分组】 bh.setGroup([N/E/F/B],组名) bh.addToGroup(…,组名) bh.removeFromGroup(…,组名) bh.groups()',
+    '【二维】 bh.vertex(p或P) bh.edge(N1,N2) bh.edge(C) bh.face([4个N]) bh.face(S,{mode:"structured|free",assoc}) bh.faces2D()',
+    '         bh.ogridFaces([F],[排除E],比例,层数) bh.revolve(O型线E或null,"quarter|half|full",比例)',
+    '【顶点】 bh.moveVertex(N,p,投影?) bh.setCoord([N],{x,y,z}) bh.align([N],N1,N2) bh.alignOnSurface(N,点1,点2,S) bh.project([N]?)',
+    '【变换】 bh.translate([dx,dy,dz],[B或N]?) bh.rotate("z"或[方向],角度,[实体]?,{center}) bh.scale(k,[实体]?,中心?) bh.mirror("x"或[法向],[实体]?,平面上一点?)',
     '【关联】 bh.associate([N/E/F],目标P/C/S,移动=true) bh.unassociate([…])',
     '         bh.autoAssociate(容差,移动) bh.autoAssocVertices(容差,[N]?,移动) bh.autoAssocEdges([E]?) bh.autoAssocFaces([F]?)',
     '【离散】 bh.setDefaultN(n) bh.setN([E],n) bh.setSize(尺寸,[E]?)',
@@ -82,7 +89,7 @@
     }
     function fKey(x) {
       const s = String(x);
-      if (!/^F\d+(-\d+){3}$/.test(s)) throw bad(x, '块面');
+      if (!/^F\d+(-\d+){2,3}$/.test(s)) throw bad(x, '块面');
       const k = fkey(s.slice(1).split('-').map(Number));
       if (!model.derive().faces.has(k)) throw bad(x, '块面');
       return k;
@@ -109,7 +116,7 @@
       }
       return s;
     }
-    const vidsOf = ents => { const s = topoSel(ents); return s.blocks.length ? model.blockVerts(s.blocks).concat(s.verts) : s.verts; };
+    const vidsOf = ents => { const s = topoSel(ents), D = model.derive(); return [...new Set(model.blockVerts(s.blocks).concat(s.verts, s.edges.flatMap(parseKey), s.faces.flatMap(k => D.faces.get(k).loop)))]; };
     const vp = id => model.st.verts[id].p;
     const fCenter = k => V.mean(model.derive().faces.get(k).loop.map(vp));
     const bCenter = id => V.mean(model.st.blocks[id].v.map(vp));
@@ -209,7 +216,7 @@
     };
     bh.counts = () => ({
       solids: model.geom.solids.length, surfaces: model.geom.surfaces.length, curves: model.geom.curves.length, points: model.geom.points.length,
-      blocks: Object.keys(model.st.blocks).length, vertices: Object.keys(model.st.verts).length
+      blocks: Object.keys(model.st.blocks).length, vertices: Object.keys(model.st.verts).length, faces2D: Object.keys(model.st.f2 || {}).length
     });
     const f4 = x => +(+x).toPrecision(6);
     const p4 = p => '(' + p.map(f4).join(', ') + ')';
@@ -222,7 +229,7 @@
       return L.join('\n');
     };
     function statsOf(mesh) {
-      return { nodes: mesh.nn, hexa: mesh.ne, qmin: mesh.qmin, qavg: mesh.qavg, negative: mesh.nneg, blocks: Object.keys(mesh.blockInfo).length };
+      return { nodes: mesh.nn, hexa: mesh.ne, quads: mesh.nq || 0, qmin: mesh.qmin, qavg: mesh.qavg, negative: mesh.nneg, blocks: Object.keys(mesh.blockInfo).length };
     }
     bh.meshStats = () => { if (!model.mesh) throw new Error('请先生成网格'); return statsOf(model.mesh); };
     // largest distance between boundary mesh nodes and the surface their block face is associated with
@@ -257,14 +264,22 @@
     }, true);
     def('reset', () => {
       model.clearGeometry();
-      model.loadState({ verts: {}, blocks: {}, eN: {}, eLaw: {}, eA: {}, fA: {}, nv: 1, nb: 1, defN: 10 });
+      model.loadState(BH.emptyState());
       if (host.reset) host.reset();
     });
     def('clearGeometry', () => { model.clearGeometry(); if (host.reset) host.reset(); });
 
-    def('blockOnSolid', v => {
+    // opts.mode: 'box' (bounding box, no association) | 'structured' (associated with the points / curves / surfaces
+    // of a box-like solid) | 'ogrid' (cylinder or sphere, opts.ratio, opts.n layers)
+    def('blockOnSolid', (v, opts) => {
       if (!model.geom.solids.length) throw new Error('请先导入几何');
-      return bName(v == null ? model.createBlockBox(model.geom.bbox[0], model.geom.bbox[1], '') : model.createBlockOnSolid(solidId(v)));
+      const mode = (opts && opts.mode) || 'box';
+      if (mode === 'box') return bName(v == null ? model.createBlockBox(model.geom.bbox[0], model.geom.bbox[1], '') : model.createBlockOnSolid(solidId(v)));
+      const sid = v == null ? 0 : solidId(v);
+      if (mode === 'structured') return bName(model.createStructuredOnSolid(sid));
+      if (mode !== 'ogrid') throw new Error('未知建块方式 ' + mode);
+      const r = ogridOnSolid(sid, opts.ratio, opts.n);
+      return { ring: r.ring.map(bName), inner: r.inner.map(bName) };
     });
     def('block', (mn, mx, group) => {
       if (!(mx[0] > mn[0] && mx[1] > mn[1] && mx[2] > mn[2])) throw new Error('最大值必须大于最小值');
@@ -272,28 +287,114 @@
     });
     def('blockFromVertices', vs => bName(model.createBlockFromVertices(list(vs).map(vId))));
     def('extrude', (f, dist, n) => bName(model.extrudeFace(fKey(f), dist, n)));
-    def('split', (e, t, from) => {
+    // opts.only = [B / 2D face F]: cut only these (Magix3D splitBlocks / splitFaces); without it the whole sheet (splitAllBlocks)
+    def('split', (e, t, from, opts) => {
       const k = eKey(e), [a, b] = parseKey(k);
       if (from != null) { const o = vId(from); if (o !== a && o !== b) throw new Error('起点不是这条边的端点'); if (o === b) t = 1 - t; }
-      const r = model.splitEdge(k, t);
-      return { blocks: r.blocks.map(bName), vertices: r.verts.map(vName) };
+      let allow = null;
+      if (opts && opts.only) { allow = { blocks: [], faces: [] }; for (const x of list(opts.only)) { if (String(x)[0] === 'B') allow.blocks.push(bId(x)); else allow.faces.push(f2Id(x)); } }
+      const r = model.splitEdge(k, t, allow);
+      return { blocks: r.blocks.map(bName), faces: r.faces.map(f2Name), vertices: r.verts.map(vName) };
     });
-    def('splitAt', (e, p) => {
+    // p: a point [x,y,z], or the name of a vertex / geometric entity whose centre gives the position
+    def('splitAt', (e, p, opts) => {
       const k = eKey(e), [a, b] = parseKey(k), ab = V.sub(vp(b), vp(a));
-      return bh.split(e, V.dot(V.sub(p, vp(a)), ab) / V.dot(ab, ab));
+      return bh.split(e, V.dot(V.sub(pointOf(p), vp(a)), ab) / V.dot(ab, ab), undefined, opts);
     });
-    def('ogrid', (blocks, excl, k, n) => {
-      const r = model.ogrid(list(blocks).map(bId), list(excl).map(fKey), k, n);
+    def('ogrid', (blocks, excl, k, n, opts) => {
+      const r = model.ogrid(list(blocks).map(bId), list(excl).map(fKey), k, n, !!(opts && opts.propagate));
       return { ring: r.ring.map(bName), inner: r.inner.map(bName) };
     });
     def('deleteBlocks', blocks => { model.deleteBlocks(list(blocks).map(bId)); });
-    def('mergeVertices', (keep, drop) => { model.mergeVertices(vId(keep), vId(drop)); });
+    // drop may be a list: all of them are fused into keep (needed to collapse a face of a block to a point)
+    def('mergeVertices', (keep, drop, mid) => { model.fuseVertexPairs(list(drop).map(d => [vId(keep), vId(d)]), !!mid); });
     def('glue', (tol, vs) => model.mergeCoincident(tol, list(vs).map(vId)));
-    def('setGroup', (blocks, name) => {
-      const b = list(blocks).map(bId);
-      if (!b.length) throw new Error('请先选择块');
-      model.setGroup(b, String(name || ''));
+    def('setGroup', (ents, name) => {
+      const sel = topoSel(ents);
+      if (!sel.blocks.length && !sel.verts.length && !sel.edges.length && !sel.faces.length) throw new Error('请先选择块');
+      model.editGroup('set', sel, String(name || ''));
     });
+
+    // ---------- block editing (Magix3D topology commands) ----------
+    const f2Id = x => { const k = fKey(x), id = Object.keys(model.st.f2).find(i => fkey(model.st.f2[i].v) === k); if (id == null) throw new Error(x + ' 不是二维面'); return +id; };
+    const f2Name = id => fName(fkey(model.st.f2[id].v));
+    const pointOf = x => Array.isArray(x) ? x : bh.center(x);
+    def('fuseEdges', (e1, e2, mid) => { model.fuseEdges(eKey(e1), eKey(e2), !!mid); });
+    def('fuseFaces', (f1, f2, mid) => { model.fuseFaces(fKey(f1), fKey(f2), !!mid); });
+    def('insertHole', fs => model.insertHole(list(fs).map(fKey)));
+    def('copyBlocks', (blocks, group, offset) => model.copyBlocks(list(blocks).map(bId), group == null ? null : String(group), offset || null).map(bName));
+    def('extractBlocks', (blocks, group) => model.extractBlocks(list(blocks).map(bId), group == null ? null : String(group)).map(bName));
+    def('addToGroup', (ents, name) => { model.editGroup('add', topoSel(ents), name); });
+    def('removeFromGroup', (ents, name) => { model.editGroup('remove', topoSel(ents), name); });
+    def('alignOnSurface', (v, p1, p2, s) => {
+      const g = gRef(s);
+      if (g.t !== 'S') throw new Error('目标必须是几何面');
+      model.alignOnSurface(vId(v), pointOf(p1), pointOf(p2), g.id);
+    });
+    def('splitEdgeOnly', (e, t, from) => {
+      const k = eKey(e), [a, b] = parseKey(k);
+      if (from != null && vId(from) === b) t = 1 - t;
+      return model.splitEdge(k, t, { blocks: [], faces: [] }).verts.map(vName);
+    });
+    def('extendSplit', (ent, v) => {
+      const r = model.extendSplit(String(ent)[0] === 'B' ? { b: bId(ent) } : { f: f2Id(ent) }, vId(v));
+      return { blocks: r.blocks.map(bName), faces: r.faces.map(f2Name), vertices: r.verts.map(vName) };
+    });
+    def('fuseBlocks', (b1, b2) => bName(model.fuseBlocks(bId(b1), bId(b2))));
+    def('joinEdges', (e1, e2) => eName(model.joinEdges(eKey(e1), eKey(e2))));
+    def('unrefine', (b, e, ratio) => { model.unrefineBlock(bId(b), eKey(e), ratio == null ? 2 : ratio); });
+    def('vertex', p => vName(typeof p === 'string' ? model.createVertex(bh.pos(p), gRef(p)) : model.createVertex(p, null)));
+    def('edge', (a, b) => eName(b == null ? model.createEdgeOnCurve(gRef(a).id) : model.createEdge(vId(a), vId(b))));
+    def('face', (x, opts) => {
+      opts = opts || {};
+      if (Array.isArray(x)) return f2Name(model.createFace(x.map(vId), opts.group));
+      const g = gRef(x);
+      if (g.t !== 'S') throw new Error('需要 4 个顶点或 1 个几何面');
+      return f2Name(model.createFaceOnSurface(g.id, opts.mode || 'structured', opts.assoc !== false, opts.group));
+    });
+    def('ogridFaces', (fs, excl, k, n) => {
+      const r = model.ogridFaces(list(fs).map(f2Id), list(excl).map(eKey), k, n);
+      return { ring: r.ring.map(f2Name), inner: r.inner.map(f2Name) };
+    });
+    def('revolve', (trace, portion, ratio) => model.revolve(trace == null ? null : eKey(trace), portion || 'quarter', ratio).map(bName));
+    def('deleteEntities', (ents, opts) => model.deleteEntities(topoSel(ents), !!(opts && opts.keepLower)));
+    bh.faces2D = () => Object.keys(model.st.f2).map(id => f2Name(+id));
+    bh.groups = () => {
+      const out = {};
+      const add = (n, x) => (out[n] || (out[n] = [])).push(x);
+      for (const id in model.st.blocks) model.blockGroups(+id).forEach(n => add(n, bName(id)));
+      for (const n in model.st.grp || {}) { const g = model.st.grp[n]; g.v.forEach(v => add(n, vName(v))); g.e.forEach(k => add(n, eName(k))); g.f.forEach(k => add(n, fName(k))); }
+      return out;
+    };
+    bh.chainOf = (a, b) => model._path(vId(a), vId(b)).map(vName);
+
+    // Magix3D newTopoOGridOnGeometry: O-grid blocks in a cylinder (5 blocks) or a sphere (7 blocks)
+    function ogridOnSolid(sid, ratio, n) {
+      const g = model.geom, s = g.solids[sid], fs = s.surfs.map(i => g.surfaces[i]);
+      const cyl = fs.filter(f => f.fit.type === 'cyl'), sph = fs.filter(f => f.fit.type === 'sphere'), pl = fs.filter(f => f.fit.type === 'plane');
+      const sg = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+      let P, r, isCyl = false;
+      if (sph.length && sph.length === fs.length) {
+        const f = sph[0].fit, d = f.r / Math.sqrt(3);
+        r = f.r;
+        P = [-1, 1].flatMap(z => sg.map(([x, y]) => V.add(f.o, [x * d, y * d, z * d])));
+      } else if (cyl.length && pl.length === 2 && cyl.length + 2 === fs.length) {
+        const f = cyl[0].fit, [u, w] = BH.geomInternals.basis(f.a);
+        r = f.r; isCyl = true;
+        const hs = pl.map(p => V.dot(V.sub(p.center, f.o), f.a)).sort((x, y) => x - y);
+        // a corner of the block goes on a junction point of the end circle when there is one, so that no block edge straddles two curves
+        let t0 = Math.PI / 4;
+        const pt = s.points.map(i => g.points[i].p).find(p => Math.abs(V.dot(V.sub(p, f.o), f.a) - hs[0]) < 1e-6 * r);
+        if (pt) { const d = V.sub(pt, f.o); t0 = Math.atan2(V.dot(d, w), V.dot(d, u)); }
+        P = hs.flatMap(h => [0, 1, 2, 3].map(q => { const t = t0 + q * Math.PI / 2; return V.add(f.o, V.add(V.mul(f.a, h), V.add(V.mul(u, r * Math.cos(t)), V.mul(w, r * Math.sin(t))))); }));
+      } else throw new Error('O 型建块只支持圆柱体（1 个柱面 + 2 个端面）和球体');
+      return oneStep(() => {
+        const b = model.createBlockPts(P, 'V' + sid), v = model.st.blocks[b].v;
+        model.autoAssociateAll(0.02 * r, true);
+        const excl = isCyl ? [fkey(v.slice(0, 4)), fkey(v.slice(4, 8))] : [];
+        return model.ogrid([b], excl, ratio == null ? 0.5 : ratio, n || model.st.defN);
+      });
+    }
 
     def('moveVertex', (v, p, project) => { model.moveVertex(vId(v), p, !!project); });
     def('setCoord', (vs, c) => {
@@ -305,20 +406,24 @@
     def('align', (vs, v1, v2) => { model.alignVertices(list(vs).map(vId), vId(v1), vId(v2)); });
     def('project', vs => model.projectVertices(list(vs).map(vId)));
     def('translate', (d, ents) => { model.transform(vidsOf(ents), p => V.add(p, d), '平移'); });
-    def('rotate', (axis, deg, ents) => {
-      const ax = 'xyz'.indexOf(String(axis).toLowerCase());
-      if (ax < 0) throw new Error('轴必须是 x / y / z');
-      const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), i = (ax + 1) % 3, j = (ax + 2) % 3;
-      model.transform(vidsOf(ents), p => { const q = p.slice(); q[i] = c * p[i] - s * p[j]; q[j] = s * p[i] + c * p[j]; return q; }, '旋转');
+    // axis: 'x' | 'y' | 'z' | [dx,dy,dz]; opts.center: a point of the axis (default the origin)
+    def('rotate', (axis, deg, ents, opts) => {
+      const u = typeof axis === 'string' ? AX[axis.toLowerCase()] : V.norm(axis), c = (opts && opts.center) ? pointOf(opts.center) : [0, 0, 0];
+      if (!u || !(V.len(u) > 0)) throw new Error('轴必须是 x / y / z 或一个方向向量');
+      const a = deg * Math.PI / 180, cs = Math.cos(a), sn = Math.sin(a);
+      // Rodrigues' rotation about the line (c, u)
+      model.transform(vidsOf(ents), p => { const q = V.sub(p, c); return V.add(c, V.add(V.add(V.mul(q, cs), V.mul(V.cross(u, q), sn)), V.mul(u, V.dot(u, q) * (1 - cs)))); }, '旋转');
     });
-    def('scale', (k, ents) => {
+    def('scale', (k, ents, center) => {
       if (!(k > 0)) throw new Error('比例必须大于 0');
-      model.transform(vidsOf(ents), p => V.mul(p, k), '缩放');
+      const c = center ? pointOf(center) : [0, 0, 0];
+      model.transform(vidsOf(ents), p => V.add(c, V.mul(V.sub(p, c), k)), '缩放');
     });
-    def('mirror', (axis, ents) => {
-      const ax = 'xyz'.indexOf(String(axis).toLowerCase());
-      if (ax < 0) throw new Error('轴必须是 x / y / z');
-      model.transform(vidsOf(ents), p => { const q = p.slice(); q[ax] = -q[ax]; return q; }, '镜像');
+    // plane through `point` (default the origin) with normal axis: 'x' | 'y' | 'z' | [nx,ny,nz]
+    def('mirror', (axis, ents, point) => {
+      const n = typeof axis === 'string' ? AX[axis.toLowerCase()] : V.norm(axis), c = point ? pointOf(point) : [0, 0, 0];
+      if (!n || !(V.len(n) > 0)) throw new Error('法向必须是 x / y / z 或一个方向向量');
+      model.transform(vidsOf(ents), p => V.sub(p, V.mul(n, 2 * V.dot(V.sub(p, c), n))), '镜像');
     });
 
     def('associate', (ents, target, move) => { model.associate(topoSel(ents), gRef(target), move !== false); });
@@ -359,7 +464,8 @@
     def('exportBDF', (name, mat) => {
       const text = BH.exportBDF(model, mat || {});
       if (host.download) host.download(name || 'blockhex.bdf', text);
-      return { grid: model.mesh.nn, chexa: model.mesh.ne, bytes: text.length };
+      const count = re => (text.match(re) || []).length;
+      return { grid: model.mesh.nn, chexa: count(/^CHEXA/gm), cpenta: count(/^CPENTA/gm), cpyram: count(/^CPYRAM/gm), cquad4: count(/^CQUAD4/gm), bytes: text.length };
     });
     def('exportVTK', name => {
       const text = BH.exportVTK(model);

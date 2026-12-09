@@ -1,0 +1,81 @@
+    // ---------- block editing (Magix3D topology commands) ----------
+    const f2Id = x => { const k = fKey(x), id = Object.keys(model.st.f2).find(i => fkey(model.st.f2[i].v) === k); if (id == null) throw new Error(x + ' 不是二维面'); return +id; };
+    const f2Name = id => fName(fkey(model.st.f2[id].v));
+    const pointOf = x => Array.isArray(x) ? x : bh.center(x);
+    def('fuseEdges', (e1, e2, mid) => { model.fuseEdges(eKey(e1), eKey(e2), !!mid); });
+    def('fuseFaces', (f1, f2, mid) => { model.fuseFaces(fKey(f1), fKey(f2), !!mid); });
+    def('insertHole', fs => model.insertHole(list(fs).map(fKey)));
+    def('copyBlocks', (blocks, group, offset) => model.copyBlocks(list(blocks).map(bId), group == null ? null : String(group), offset || null).map(bName));
+    def('extractBlocks', (blocks, group) => model.extractBlocks(list(blocks).map(bId), group == null ? null : String(group)).map(bName));
+    def('addToGroup', (ents, name) => { model.editGroup('add', topoSel(ents), name); });
+    def('removeFromGroup', (ents, name) => { model.editGroup('remove', topoSel(ents), name); });
+    def('alignOnSurface', (v, p1, p2, s) => {
+      const g = gRef(s);
+      if (g.t !== 'S') throw new Error('目标必须是几何面');
+      model.alignOnSurface(vId(v), pointOf(p1), pointOf(p2), g.id);
+    });
+    def('splitEdgeOnly', (e, t, from) => {
+      const k = eKey(e), [a, b] = parseKey(k);
+      if (from != null && vId(from) === b) t = 1 - t;
+      return model.splitEdge(k, t, { blocks: [], faces: [] }).verts.map(vName);
+    });
+    def('extendSplit', (ent, v) => {
+      const r = model.extendSplit(String(ent)[0] === 'B' ? { b: bId(ent) } : { f: f2Id(ent) }, vId(v));
+      return { blocks: r.blocks.map(bName), faces: r.faces.map(f2Name), vertices: r.verts.map(vName) };
+    });
+    def('fuseBlocks', (b1, b2) => bName(model.fuseBlocks(bId(b1), bId(b2))));
+    def('joinEdges', (e1, e2) => eName(model.joinEdges(eKey(e1), eKey(e2))));
+    def('unrefine', (b, e, ratio) => { model.unrefineBlock(bId(b), eKey(e), ratio == null ? 2 : ratio); });
+    def('vertex', p => vName(typeof p === 'string' ? model.createVertex(bh.pos(p), gRef(p)) : model.createVertex(p, null)));
+    def('edge', (a, b) => eName(b == null ? model.createEdgeOnCurve(gRef(a).id) : model.createEdge(vId(a), vId(b))));
+    def('face', (x, opts) => {
+      opts = opts || {};
+      if (Array.isArray(x)) return f2Name(model.createFace(x.map(vId), opts.group));
+      const g = gRef(x);
+      if (g.t !== 'S') throw new Error('需要 4 个顶点或 1 个几何面');
+      return f2Name(model.createFaceOnSurface(g.id, opts.mode || 'structured', opts.assoc !== false, opts.group));
+    });
+    def('ogridFaces', (fs, excl, k, n) => {
+      const r = model.ogridFaces(list(fs).map(f2Id), list(excl).map(eKey), k, n);
+      return { ring: r.ring.map(f2Name), inner: r.inner.map(f2Name) };
+    });
+    def('revolve', (trace, portion, ratio) => model.revolve(trace == null ? null : eKey(trace), portion || 'quarter', ratio).map(bName));
+    def('deleteEntities', (ents, opts) => model.deleteEntities(topoSel(ents), !!(opts && opts.keepLower)));
+    bh.faces2D = () => Object.keys(model.st.f2).map(id => f2Name(+id));
+    bh.groups = () => {
+      const out = {};
+      const add = (n, x) => (out[n] || (out[n] = [])).push(x);
+      for (const id in model.st.blocks) model.blockGroups(+id).forEach(n => add(n, bName(id)));
+      for (const n in model.st.grp || {}) { const g = model.st.grp[n]; g.v.forEach(v => add(n, vName(v))); g.e.forEach(k => add(n, eName(k))); g.f.forEach(k => add(n, fName(k))); }
+      return out;
+    };
+    bh.chainOf = (a, b) => model._path(vId(a), vId(b)).map(vName);
+
+    // Magix3D newTopoOGridOnGeometry: O-grid blocks in a cylinder (5 blocks) or a sphere (7 blocks)
+    function ogridOnSolid(sid, ratio, n) {
+      const g = model.geom, s = g.solids[sid], fs = s.surfs.map(i => g.surfaces[i]);
+      const cyl = fs.filter(f => f.fit.type === 'cyl'), sph = fs.filter(f => f.fit.type === 'sphere'), pl = fs.filter(f => f.fit.type === 'plane');
+      const sg = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+      let P, r, isCyl = false;
+      if (sph.length && sph.length === fs.length) {
+        const f = sph[0].fit, d = f.r / Math.sqrt(3);
+        r = f.r;
+        P = [-1, 1].flatMap(z => sg.map(([x, y]) => V.add(f.o, [x * d, y * d, z * d])));
+      } else if (cyl.length && pl.length === 2 && cyl.length + 2 === fs.length) {
+        const f = cyl[0].fit, [u, w] = BH.geomInternals.basis(f.a);
+        r = f.r; isCyl = true;
+        const hs = pl.map(p => V.dot(V.sub(p.center, f.o), f.a)).sort((x, y) => x - y);
+        // a corner of the block goes on a junction point of the end circle when there is one, so that no block edge straddles two curves
+        let t0 = Math.PI / 4;
+        const pt = s.points.map(i => g.points[i].p).find(p => Math.abs(V.dot(V.sub(p, f.o), f.a) - hs[0]) < 1e-6 * r);
+        if (pt) { const d = V.sub(pt, f.o); t0 = Math.atan2(V.dot(d, w), V.dot(d, u)); }
+        P = hs.flatMap(h => [0, 1, 2, 3].map(q => { const t = t0 + q * Math.PI / 2; return V.add(f.o, V.add(V.mul(f.a, h), V.add(V.mul(u, r * Math.cos(t)), V.mul(w, r * Math.sin(t))))); }));
+      } else throw new Error('O 型建块只支持圆柱体（1 个柱面 + 2 个端面）和球体');
+      return oneStep(() => {
+        const b = model.createBlockPts(P, 'V' + sid), v = model.st.blocks[b].v;
+        model.autoAssociateAll(0.02 * r, true);
+        const excl = isCyl ? [fkey(v.slice(0, 4)), fkey(v.slice(4, 8))] : [];
+        return model.ogrid([b], excl, ratio == null ? 0.5 : ratio, n || model.st.defN);
+      });
+    }
+

@@ -34,6 +34,7 @@
       <nav id="tabs">
         <button data-tab="geom" class="on">几何</button>
         <button data-tab="block">分块</button>
+        <button data-tab="twod">二维</button>
         <button data-tab="vert">顶点</button>
         <button data-tab="assoc">关联</button>
         <button data-tab="disc">离散</button>
@@ -66,8 +67,8 @@
 
       <section data-panel="block" hidden>
         <h4>创建块</h4>
-        <div class="row"><button id="opBlockOnSolid">在几何体包围盒上建块</button></div>
-        <p class="hint">选中几何体则只包该体；不选则包住全部几何。</p>
+        <div class="row"><label>方式 <select id="selSolidMode"><option value="box">包围盒（不关联）</option><option value="structured">结构块（关联点线面）</option><option value="ogrid">O 型块（圆柱 / 球）</option></select></label><button id="opBlockOnSolid">在几何体上建块</button></div>
+        <p class="hint">选中几何体则只对该体；不选则包住全部几何。结构块要求几何体是 8 点 12 线 6 面；O 型块用下面 O 型切分的比例和层数。</p>
         <div class="row grid6">
           <input id="bx0" value="0" title="X最小"><input id="by0" value="0" title="Y最小"><input id="bz0" value="0" title="Z最小">
           <input id="bx1" value="1" title="X最大"><input id="by1" value="1" title="Y最大"><input id="bz1" value="1" title="Z最大">
@@ -77,17 +78,47 @@
         <div class="row"><label>距离 <input id="inExtD" value="1"></label><label>层数 <input id="inExtN" value="5"></label><button id="opExtrude">拉伸所选面</button></div>
         <h4>切分</h4>
         <div class="row"><label>比例 <input id="inSplitT" value="0.5"></label><button id="opSplit">沿所选边切分</button></div>
-        <p class="hint">在视图里点边的哪个位置，比例就取那个位置；切分会贯穿整层块以保持共形。</p>
+        <div class="row"><button id="opSplitAt">按所选顶点 / 几何实体的位置切分</button></div>
+        <div class="row"><label><input type="checkbox" id="ckSplitOnly">只切所选的块 / 二维面（相邻块不切，变成复合面）</label></div>
+        <div class="row"><button id="opExtend">延伸切分（块或二维面 + 边上的顶点）</button></div>
+        <div class="row"><button id="opSplitEdgeOnly">只切边（不切块）</button><button id="opJoinEdges">接合 2 条边</button></div>
+        <div class="row"><label>系数 <input id="inUnref" value="2"></label><button id="opUnrefine">反细化（块 + 方向边）</button></div>
+        <p class="hint">在视图里点边的哪个位置，比例就取那个位置；不勾选时切分贯穿整层块。反细化后网格在该块处为半共形（有悬挂节点）。</p>
         <h4>O 型切分 (O-grid)</h4>
         <div class="row"><label>比例 <input id="inOgK" value="0.5"></label><label>层数 <input id="inOgN" value="5"></label><button id="opOgrid">执行</button></div>
+        <div class="row"><label><input type="checkbox" id="ckOgProp">排除面后面的相邻块一起切</label></div>
         <p class="hint">选块（可多个）；再选不需要包边的块面作为排除面（可不选）。</p>
         <h4>删除 / 合并</h4>
-        <div class="row"><button id="opDelete">删除所选块</button></div>
-        <div class="row"><button id="opMerge2">合并 2 个顶点 (后选并入先选)</button></div>
+        <div class="row"><button id="opDelete">删除所选顶点 / 边 / 面 / 块</button></div>
+        <div class="row"><label><input type="checkbox" id="ckKeepLower">保留低一维的实体（块删后留下面，面删后留下边）</label></div>
+        <div class="row"><button id="opMerge2">合并顶点</button><button id="opFuseEdges">合并 2 条边</button><button id="opFuseFaces">合并 2 个面</button></div>
+        <div class="row"><label><input type="checkbox" id="ckMid">保留的顶点放到中点</label></div>
+        <p class="hint">后选的并入先选的。同一块内合并 2 条边得到三棱柱块，把一个面的 4 个顶点合成 1 个得到四棱锥块。</p>
+        <div class="row"><button id="opFuseBlocks">合并 2 个块为 1 个</button><button id="opInsertHole">插入孔（分开所选公共面）</button></div>
+        <div class="row grid3"><input id="inCpX" value="0" title="复制偏移 dX"><input id="inCpY" value="0" title="dY"><input id="inCpZ" value="0" title="dZ"></div>
+        <div class="row"><button id="opCopy">复制所选块（偏移 dX dY dZ）</button><button id="opExtract">提取所选块</button></div>
         <div class="row"><label>容差 <input id="inGlueTol" value="1e-6"></label><button id="opGlue">粘合重合顶点</button></div>
         <h4>分组 / 可见性</h4>
-        <div class="row"><label>组名 <input id="inGroup" value="PART1" class="wide"></label><button id="opGroup">设置</button></div>
+        <div class="row"><label>组名 <input id="inGroup" value="PART1" class="wide"></label></div>
+        <div class="row"><button id="opGroup">设为该组</button><button id="opGroupAdd">加入</button><button id="opGroupDel">移出</button></div>
+        <p class="hint">对所选顶点 / 边 / 面 / 块生效；一个实体可以属于多个组。块的第一个组决定 BDF 里的 PSOLID，其余组和点线面的组导出为 SET1。</p>
         <div class="row"><button id="opHide">隐藏所选块</button><button id="opShowAll">显示全部块</button></div>
+      </section>
+
+      <section data-panel="twod" hidden>
+        <h4>独立顶点 / 边 / 二维面</h4>
+        <div class="row"><button id="opVertex">创建顶点（所选几何点，或“顶点”页的坐标）</button></div>
+        <div class="row"><button id="opEdge">创建边（2 个顶点，或所选几何线）</button></div>
+        <div class="row"><label>方式 <select id="selFaceMode"><option value="structured">结构面（关联点线面）</option><option value="free">自由面</option><option value="unstructured">非结构面</option></select></label><label><input type="checkbox" id="ckFaceAssoc" checked>关联到面</label></div>
+        <div class="row"><button id="opFace">创建二维面（4 个顶点，或所选几何面）</button></div>
+        <p class="hint">二维面的切分、延伸切分、删除、分组、关联、段数都用“分块 / 关联 / 离散”页里同样的按钮。没有块的二维面会划成四边形，导出为 CQUAD4。</p>
+        <h4>面 O 型切分</h4>
+        <div class="row"><button id="opOgridF">对所选二维面做 O 型切分</button></div>
+        <p class="hint">比例和层数用“分块”页 O 型切分的输入；同时选中的边作为不包边的排除边。</p>
+        <h4>旋转生成块（绕 X 轴）</h4>
+        <div class="row"><label>范围 <select id="selRevol"><option value="quarter">1/4 圈</option><option value="half">半圈</option><option value="full">整圈</option></select></label><label>O 型比例 <input id="inRevK" value="1"></label></div>
+        <div class="row"><button id="opRevolve">旋转全部二维面生成块</button></div>
+        <p class="hint">可选 1 条边指定 O 型线（之前用切分画在二维面里的那条线）：线上方的面旋转成块，线和轴之间的面变成一个中心块。不选 O 型线时，贴着轴的面旋转成三棱柱退化块。</p>
       </section>
 
       <section data-panel="vert" hidden>
@@ -98,16 +129,22 @@
         <div class="row"><button id="opSetCoord">应用到所选顶点</button></div>
         <p class="hint">多选顶点时只修改勾选的分量。</p>
         <div class="row"><label><input type="checkbox" id="ckDrag">拖动模式（按住顶点拖动，受关联几何约束）</label></div>
+        <div class="row"><label>拖动方向 <select id="selDragAxis"><option value="-1">屏幕平面</option><option value="0">只沿 X</option><option value="1">只沿 Y</option><option value="2">只沿 Z</option></select></label></div>
+        <div class="row"><label><input type="checkbox" id="ckDragGeom">约束在所选的几何线 / 面上</label></div>
+        <p class="hint">拖动模式下按 x / y / z 键锁定方向，空格恢复屏幕平面。</p>
         <h4>对齐 / 投影</h4>
         <div class="row"><button id="opAlign">对齐到前两个所选顶点的连线</button></div>
+        <div class="row"><button id="opAlignSurf">对齐到几何面（顶点 + 2 个点定直线 + 几何面）</button></div>
         <div class="row"><button id="opProject">投影到关联几何 (所选 / 全部)</button></div>
         <h4>变换 (所选块，不选则全部)</h4>
         <div class="row grid3"><input id="inTx" value="0"><input id="inTy" value="0"><input id="inTz" value="0"></div>
         <div class="row"><button id="opTranslate">平移 (dX dY dZ)</button></div>
-        <div class="row"><label>轴 <select id="inRotAxis"><option>X</option><option>Y</option><option selected>Z</option></select></label><label>角度° <input id="inRotAng" value="90"></label><button id="opRotate">旋转</button></div>
+        <div class="row"><label>轴 <select id="inRotAxis"><option>X</option><option>Y</option><option selected>Z</option><option>自定义</option></select></label><label>角度° <input id="inRotAng" value="90"></label><button id="opRotate">旋转</button></div>
         <div class="row"><label>比例 <input id="inScale" value="2"></label><button id="opScale">缩放</button></div>
-        <div class="row"><label>平面 <select id="inMirror"><option value="0">YZ (X=0)</option><option value="1">ZX (Y=0)</option><option value="2">XY (Z=0)</option></select></label><button id="opMirror">镜像</button></div>
-        <p class="hint">旋转 / 缩放 / 镜像以原点为中心。几何不随拓扑移动，被移动实体的几何关联会清除。</p>
+        <div class="row"><label>平面 <select id="inMirror"><option value="0">YZ (X=0)</option><option value="1">ZX (Y=0)</option><option value="2">XY (Z=0)</option><option value="3">自定义法向</option></select></label><button id="opMirror">镜像</button></div>
+        <div class="row"><label>自定义方向 <input id="inRotDir" value="0 0 1" class="wide"></label></div>
+        <div class="row"><label>中心 / 过点 <input id="inCenter" value="0 0 0" class="wide"></label></div>
+        <p class="hint">旋转轴、缩放中心、镜像平面都过“中心 / 过点”。几何不随拓扑移动，被移动实体的几何关联会清除。</p>
       </section>
 
       <section data-panel="assoc" hidden>
@@ -161,7 +198,7 @@
         <h4>Nastran BDF</h4>
         <div class="row"><label>E <input id="inE" value="2.1+5"></label><label>ν <input id="inNu" value="0.3"></label><label>ρ <input id="inRho" value="7.85-9"></label></div>
         <div class="row"><button id="opBDF" class="primary">导出 BDF</button><button id="opVTK">导出 VTK</button></div>
-        <p class="hint">GRID* 大字段 + CHEXA；每个分组一个 PSOLID。</p>
+        <p class="hint">GRID* 大字段 + CHEXA；每个分组一个 PSOLID。退化块的单元导出为 CPENTA / CPYRAM，二维面导出为 CQUAD4 + PSHELL，其余分组导出为 SET1。</p>
         <h4>会话</h4>
         <div class="row"><button id="opSave">保存会话 (.json)</button><button id="opOpen">打开会话</button></div>
         <p class="hint">会话内含原始几何文件和全部分块、关联、离散设置。</p>
