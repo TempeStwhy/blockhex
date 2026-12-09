@@ -195,7 +195,8 @@
     }
 
     // points of an edge at parameters ts (0 = pa, 1 = pb), following its association
-    edgeShape(pa, pb, a, ts) {
+    // approx = true: free-form geometry is followed on its tessellation only (display, picking, lengths)
+    edgeShape(pa, pb, a, ts, approx) {
       const geom = this.geom;
       if (a && a.t === 'C') {
         const c = geom.curves[a.id];
@@ -203,15 +204,15 @@
         let d = B.s - A.s;
         if (c.closed) { if (d > 0.5) d -= 1; else if (d <= -0.5) d += 1; }
         const oa = V.sub(pa, A.p), ob = V.sub(pb, B.p);
-        return ts.map(t => V.add(BH.curveEval(c, A.s + t * d), V.lerp(oa, ob, t)));
+        return ts.map(t => V.add(BH.curveEval(c, A.s + t * d, approx), V.lerp(oa, ob, t)));
       }
       if (a && a.t === 'S') {
         const s = geom.surfaces[a.id];
-        const qa = BH.surfProject(s, pa), qb = BH.surfProject(s, pb);
+        const qa = BH.surfProject(s, pa, approx), qb = BH.surfProject(s, pb, approx);
         const oa = V.sub(pa, qa), ob = V.sub(pb, qb);
         const m = Math.max(40, 4 * ts.length), poly = [], cum = [0];
         for (let i = 0; i <= m; i++) {
-          poly.push(BH.surfProject(s, V.lerp(pa, pb, i / m)));
+          poly.push(BH.surfProject(s, V.lerp(pa, pb, i / m), true));   // only measures the arc length
           if (i) cum.push(cum[i - 1] + V.dist(poly[i - 1], poly[i]));
         }
         const L = cum[m];
@@ -221,7 +222,7 @@
           let lo = 0, hi = m;
           while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cum[mid] <= target) lo = mid; else hi = mid; }
           const seg = cum[hi] - cum[lo];
-          const q = BH.surfProject(s, V.lerp(poly[lo], poly[hi], seg > 0 ? (target - cum[lo]) / seg : 0));
+          const q = BH.surfProject(s, V.lerp(poly[lo], poly[hi], seg > 0 ? (target - cum[lo]) / seg : 0), approx);
           return V.add(q, V.lerp(oa, ob, t));
         });
       }
@@ -233,7 +234,7 @@
       const as = this.st.eA[key];
       const n = as ? (nseg || 24) : 1;
       for (let i = 0; i <= n; i++) ts.push(i / n);
-      return this.edgeShape(this.vp(a), this.vp(b), as, ts);
+      return this.edgeShape(this.vp(a), this.vp(b), as, ts, true);
     }
 
     edgeLength(key) {
@@ -1559,6 +1560,7 @@
     }
 
     clearGeometry() {
+      if (BH.exactKernel) BH.exactKernel.release();
       this.geom = BH.emptyGeometry(); this.sources = []; this.joins = [];
       for (const id in this.st.verts) this.st.verts[id].a = null;
       this.st.eA = {}; this.st.fA = {};
