@@ -17,7 +17,10 @@ bh.reset();
 await bh.importStep('caseinlet.STEP', { deflection: 0.0001 });
 await bh.importStep('caseoutlet.STEP', { deflection: 0.0001 });
 const R0 = 496.658, H = 17.7, RAD = Math.PI / 180, SG = [-1, 1];
-const NL = 4, SIZE = 18;                                                               // O 型层数、网格尺寸
+const SIZE = 18;                                                                       // 网格尺寸
+// 贴壁层：壁面函数的配置（水、进口流速约 5 m/s 时 y+≈60）。第一层 0.3，增长率 1.2，10 层，总厚 TBL≈7.8；
+// 截面小或夹角尖、放不下 TBL 的地方整体按比例变薄，层数不变
+const NL = 10, RATIO = 1.2, H1 = 0.3, TBL = H1 * (Math.pow(RATIO, NL) - 1) / (RATIO - 1);
 const LF = 0.35;                                                                       // 棱线处辐条长度的上限：到相邻顶点距离的 0.35
 const cyl = (r, deg, z) => [r * Math.cos(deg * RAD), r * Math.sin(deg * RAD), z];
 const rad = p => Math.hypot(p[0], p[1]);
@@ -274,11 +277,12 @@ const nbr = () => {
 const before = nbr();
 bh.ogrid(bh.blocks(), secFaces(0).concat(fStripIn, fStripSp, secFaces(n)), 0.7, NL);
 const after = nbr(), inner = v => [...after[v]].find(x => !before[v].has(x));
-// 内圈顶点按截面重新摆。外圆弧上的往圆心走 t；出口带上的留在出口带上（z=±7.5）；圆唇最外点沿径向走 tk；
+// 内圈顶点按截面重新摆。外圆弧上的往圆心走 t；出口带上的留在出口带上（离边 TBL）；圆唇最外点沿径向走 tk；
 // 棱线上的沿两侧壁面的角平分线走，夹角钝的走满（t/sin），夹角尖的只走一小段，贴壁层在尖角里收窄
+const thick = { min: Infinity, max: 0, ridge: Infinity, full: 0 };
 S.forEach((sec, j) => {
   const gap = 0.3 * Math.min(V.dist(sec.K[0], sec.Q[0]), V.dist(sec.K[1], sec.Q[1]));     // 圆唇到外圆弧之间要留出芯部
-  const t = Math.min(14, Math.max(5, 0.16 * sec.rho), gap), tk = Math.min(10, 0.25 * sec.rho, gap), c3 = sec.to3(sec.a0, 0), names = [], pts = [], P = {};
+  const t = Math.min(TBL, gap), tk = Math.min(TBL, 0.25 * sec.rho, gap), c3 = sec.to3(sec.a0, 0), names = [], pts = [], P = {};
   const put = (k, i, p) => { names.push(inner(g(j, k, i))); pts.push(p); P[k + i] = p; };
   for (const i of [0, 1]) {
     // 棱线上的内圈顶点：沿两侧壁面方向的角平分线走。壁面方向取"到壁面上离棱线 Lmax 远处的弦"，和辐条的长度同一个尺度
@@ -287,9 +291,18 @@ S.forEach((sec, j) => {
     const t1 = V.norm(V.sub(bh.closestOn(w1, V.add(C3, V.mul(V.norm(V.sub(sec.Q[i], C3)), Lmax))).p, C3));
     const t2 = V.norm(V.sub(bh.closestOn(w2, V.add(C3, V.mul(V.norm(V.sub(sec.K[i], C3)), Lmax))).p, C3));
     const sum = V.add(t1, t2), half = Math.acos(Math.max(-1, Math.min(1, V.dot(t1, t2)))) / 2 / RAD;
-    const dir = V.len(sum) > 0.6 ? V.norm(sum) : V.norm(V.sub(c3, C3));
-    const L = Math.min(t / Math.sin(half * RAD), Lmax), iC = V.add(C3, V.mul(dir, L));
+    let dir = V.len(sum) > 0.6 ? V.norm(sum) : V.norm(V.sub(c3, C3));
+    const L = Math.min(t / Math.sin(half * RAD), Lmax);
+    let iC = V.add(C3, V.mul(dir, L));
+    // 进口管 y=125~330 的截面上，棱线两侧的壁面在同一个合并面里：把辐条往喉部一侧偏一点，
+    // 直到离 iC 最近的壁面点明确落在喉部一侧，绕圆唇到棱线的那段内圈边才能跟着喉部壁面走
+    if (j >= JR && j <= JM) for (let a = 0.15; a < 0.8; a += 0.15) {
+      const q = V.sub(bh.closestOn(w2, iC).p, C3);
+      if (V.dot(q, t2) > V.dot(q, t1) + 0.3 * V.len(q)) break;
+      dir = V.norm(V.lerp(V.norm(sum), t2, a)); iC = V.add(C3, V.mul(dir, L));
+    }
     put('C', i, iC);
+    thick.ridge = Math.min(thick.ridge, L * Math.sin(half * RAD));
     // 夹角尖的地方，相邻的 Q、K 处贴壁层也要薄一些：内圈顶点 iQ、iK 必须留在辐条（延长线）靠各自壁面的一侧，
     // 否则贴壁层在棱线处翻折。hit = 从壁面顶点沿它的内法向走多远会碰到辐条延长线
     const c2 = sec.to2(C3), i2 = sec.to2(iC), d2 = [i2[0] - c2[0], i2[1] - c2[1]], x2 = (p, q) => p[0] * q[1] - p[1] * q[0];
@@ -298,10 +311,11 @@ S.forEach((sec, j) => {
     const q2 = sec.to2(sec.Q[i]), nq = V.norm(V.sub(c3, sec.Q[i])), nq3 = sec.to2(V.add(sec.Q[i], nq)), K = sec.to2(sec.K[i]);
     put('Q', i, V.add(sec.Q[i], V.mul(nq, Math.min(t, 0.6 * hit(q2, [nq3[0] - q2[0], nq3[1] - q2[1]])))));
     put('K', i, sec.to3(K[0] + Math.min(sec.E ? tk : t, 0.6 * hit(K, [1, 0])), K[1]));
-    if (sec.E) put('E', i, j === JS ? cyl(R0, A_END - 8 / R0 / RAD, SG[i] * 7.5) : [sec.E[i][0], sec.E[i][1], SG[i] * 7.5]);
+    if (sec.E) put('E', i, j === JS ? cyl(R0, A_END - TBL / R0 / RAD, SG[i] * (H - TBL)) : [sec.E[i][0], sec.E[i][1], SG[i] * (H - TBL)]);
   }
   // 内部顶点 X 跟着内圈摆：从 iK 往 iR 方向走 0.4（不超过 iK-iQ 距离的 1.2 倍），高度走 0.3
   for (const i of [0, 1]) { names.push(g(j, 'X', i)); const k2 = sec.to2(P['K' + i]), r2 = sec.to2(P['R' + i]); pts.push(sec.to3(k2[0] + Math.min(0.4 * (r2[0] - k2[0]), 1.2 * V.dist(P['K' + i], P['Q' + i])), k2[1] + 0.3 * (r2[1] - k2[1]))); }
+  thick.min = Math.min(thick.min, t); thick.max = Math.max(thick.max, t); if (t > TBL - 1e-9) thick.full++;
   bh.moveVertices(names, pts, true);
 });
 // 内圈的边也关联到壁面上：边的两端不在面上时，边沿着面走并保持两端各自的偏移量，于是内圈和壁面平行。
@@ -314,13 +328,13 @@ S.forEach((sec, j) => {
   for (let j = 0; j <= n; j++) {
     if (j === n) continue;                                                           // 封头上的内圈边已经贴在封头面上
     const oSec = j === 0 ? rimIn : j < JM ? wallIn : j < J0 ? outerLow : outerSp;
-    // 进口管 y=125~330 这几个截面上，棱线两侧的壁面在同一个合并面里，棱线内侧的点分不清该跟哪一侧，这里碰到 iC 的内圈边保持直线
+    // 进口管 y=125~330 这几个截面上，棱线两侧的壁面在同一个合并面里，棱线内侧的点分不清该跟哪一侧，外圆弧一侧和沿流向碰到 iC 的内圈边保持直线（喉部一侧靠上面把辐条偏向喉部来区分）
     const mixed = j >= JR && j < JM;
     ARC.slice(1).forEach(([k, i], q) => { if (!mixed && (k === 'C' || ARC[q][0] === 'C')) add(oSec, ie(j, ARC[q][0], ARC[q][1], k, i)); });
     for (const i of [0, 1]) {
       const th = j === 0 ? rimIn : j < J0 ? wallIn : throatSp[SG[i]];
-      if (!(j >= JR && j <= JM)) add(th, ie(j, 'K', i, 'C', i));
-      if (G[j].E) add(th, ie(j, 'E', i, 'K', i));
+      add(th, ie(j, 'K', i, 'C', i));
+      if (G[j].E && j > JS) add(th, ie(j, 'E', i, 'K', i));          // 出口带尽头那个截面上圆唇还没长出来，保持直线
     }
     if (!G[j].E) add(j === 0 ? rimIn : wallIn, ie(j, 'K', 0, 'K', 1));
     // 沿流向
@@ -330,6 +344,12 @@ S.forEach((sec, j) => {
     }
   }
   for (const x in tgt) bh.associate(tgt[x], x, false);
+  // 封头不包边，它上面绕圆唇的内圈边是平面上的直线，会切进圆唇的轮廓：关联到圆唇的轮廓线上（同样保持两端的偏移量），
+  // 两端的顶点仍然算封头面上的
+  for (const i of [0, 1]) {
+    bh.associate([ie(n, 'E', i, 'K', i), ie(n, 'K', i, 'C', i)], capLip[SG[i]], false);
+    bh.associate(['E', 'K', 'C'].map(k => inner(g(n, k, i))), capSp, false);
+  }
   // 内圈顶点本身不在这些面上，去掉它们被顺带加上的关联
   const loose = [];
   for (let j = 1; j < n; j++) for (const k of ['K', 'C', 'Q', 'D', 'R']) for (const i of [0, 1]) loose.push(inner(g(j, k, i)));
@@ -338,14 +358,21 @@ S.forEach((sec, j) => {
 
 // ---------- 离散 ----------
 bh.setSize(SIZE);
+// 圆唇是 R≈9.5 的圆角，按 SIZE 只会分到 1 ~ 3 段。上半圈连同喉部壁面（K-C）加密到 6 段；
+// 下半圈（E-K）保持 1 段：它和出口带尽头的隔舌板是同一排单元，那里隔舌板与出口带只夹 22°，一加密就出现质量接近 0 的单元
+bh.setN(e(g(J0, 'K', 1), g(J0, 'C', 1)), 6);
 const v0 = g(0, 'D', 1);
 bh.setN(e(v0, inner(v0)), NL);
-bh.setLaw(e(v0, inner(v0)), { type: 'geo', r: 1.25 }, { parallel: true, from: v0 });
+bh.setLaw(e(v0, inner(v0)), { type: 'geo', r: RATIO }, { parallel: true, from: v0 });
 
 const m = bh.mesh();
 const dev = bh.surfaceDeviation();
 bh.print('块 ' + bh.counts().blocks + '，六面体 ' + m.hexa + '，节点 ' + m.nodes + '，最小质量 ' + m.qmin.toFixed(3) + '，平均 ' + m.qavg.toFixed(3) + '，负体积 ' + m.negative);
 bh.print('边界节点到关联几何面的最大距离 ' + dev.max.toExponential(2) + ' mm（' + dev.nodes + ' 个节点）');
+{
+  const h = x => (x * H1 / TBL).toFixed(2);
+  bh.print('贴壁层 ' + NL + ' 层，增长率 ' + RATIO + '：外圆弧上总厚 ' + thick.min.toFixed(1) + ' ~ ' + thick.max.toFixed(1) + ' mm（' + thick.full + ' / ' + S.length + ' 个截面是满厚），第一层 ' + h(thick.min) + ' ~ ' + h(thick.max) + ' mm；棱线尖角里最薄 ' + thick.ridge.toFixed(1) + ' mm，第一层 ' + h(thick.ridge) + ' mm');
+}
 bh.exportBDF('case.bdf');
 bh.assert(m.negative === 0, '没有负体积单元');
 bh.assert(m.qmin > 0.05, '最小质量 > 0.05');
