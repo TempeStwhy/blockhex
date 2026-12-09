@@ -298,6 +298,48 @@
     await A.runScript('bh.reset();\n' + A.api.recorded.join('\n'));
     ok('截断后的录制可重放', !!m.mesh && sum(m.mesh) === sA, sum(m.mesh) + ' vs ' + sA);
   };
+  // composite geometry: joinSurfaces / joinCurves (Magix3D CommandJoinSurfaces / CommandJoinCurves)
+  S.join = async function () {
+    const ok = (name, cond, info) => say((cond ? 'PASS ' : 'FAIL ') + name + '  [' + info + ']');
+    const api = A.api;
+    await api.importStep('pipetee.stp');
+    const ns = api.surfaces().length, nc = api.curves().length;
+    const halves = api.surfaces({ type: 'cyl', axis: 'y' }), main = api.surfaces({ type: 'cyl', axis: 'z' });
+    api.block([-40, 100, -40], [40, 200, 40]);
+    const f = api.faceAt([0, 150, 40]);
+    api.associate(f, halves.find(h => api.center(h)[2] > 0), false);
+    const seams = api.curves(i => halves.every(h => i.surfaces.includes(h)));
+    // the composite must project like the half that is hit (each half keeps its own fitted cylinder)
+    const probe = Array.from({ length: 64 }, (_, k) => [43 * Math.cos((k + 0.5) * Math.PI / 32), 150, 43 * Math.sin((k + 0.5) * Math.PI / 32)]);
+    const before = probe.map(p => halves.map(h => api.closestOn(h, p).p));
+    const Sj = api.joinSurfaces(halves), info = api.surfaceInfo(Sj);
+    let pdev = 0;
+    probe.forEach((p, k) => { const q = api.closestOn(Sj, p).p; pdev = Math.max(pdev, Math.min(...before[k].map(b => V.dist(b, q))), Math.abs(Math.hypot(q[0], q[2]) - 40) - 1e-2); });
+    ok('合并两个半圆柱面', api.surfaces().length === ns - 1 && info.parts.join() === halves.join() && pdev < 1e-9, Sj + ' ' + info.type + ' 由 ' + info.parts.join() + '，与合并前各半面解析投影的差 ' + pdev.toExponential(2));
+    ok('两面之间的接缝线随之消失', seams.length === 2 && api.curves().length === nc - 2, seams.join() + '，线 ' + nc + ' → ' + api.curves().length);
+    ok('原有关联转到合并面', api.assoc(f) === Sj, api.assoc(f));
+    let err = '';
+    try { api.associate(f, halves[0], false); } catch (e) { err = e.message; }
+    ok('被合并的面不能再当目标', err.includes('已被合并'), err);
+    const ic = api.curves(i => i.surfaces.includes(Sj) && i.surfaces.some(x => main.includes(x)));
+    let pre = 0;
+    for (const c of ic) for (let k = 0; k <= 32; k++) { const q = api.curvePoint(c, k / 32); pre = Math.max(pre, Math.abs(Math.hypot(q[0], q[1]) - 50), Math.abs(Math.hypot(q[0], q[2]) - 40)); }
+    const Cj = api.joinCurves(ic), ci = api.curveInfo(Cj);
+    ok('合并两段相贯线', ic.length === 2 && ci.closed && api.curves().length === nc - 3, Cj + ' 闭合=' + ci.closed + ' 长 ' + ci.length.toFixed(3) + ' 由 ' + ci.parts.join());
+    let dmax = 0;
+    for (let k = 0; k < 64; k++) { const q = api.curvePoint(Cj, k / 64); dmax = Math.max(dmax, Math.abs(Math.hypot(q[0], q[1]) - 50), Math.abs(Math.hypot(q[0], q[2]) - 40)); }
+    const pr = api.closestOn(Cj, [45, 35, 1]);
+    ok('合并线上的点仍在两个圆柱面上', dmax < 1e-2 && dmax <= pre + 1e-9 && Math.abs(Math.hypot(pr.p[0], pr.p[1]) - 50) < 1e-2 && Math.abs(Math.hypot(pr.p[0], pr.p[2]) - 40) < 1e-2, '到名义半径 50 / 40 的最大偏差 ' + dmax.toExponential(2) + '（合并前 ' + pre.toExponential(2) + '）');
+    err = '';
+    try { api.joinCurves([api.curveAt([50, 0, -450]), api.curveAt([50, 0, 250])]); } catch (e) { err = e.message; }
+    ok('不相连的线不能合并', err.includes('没有首尾相连'), err);
+    A.clearSel(); main.forEach(x => A.toggleSel({ type: 'gs', id: +x.slice(1) }));
+    A.OPS.opJoinGeom();
+    ok('界面按钮合并所选几何面', lastLog().includes('2 个面') && api.surfaces().length === ns - 2 && A.sel.length === 0, lastLog());
+    const nAll = m.geom.surfaces.length, joins = m.joins.length;
+    await A.loadSession(JSON.stringify(m.toJSON()));
+    ok('会话重开后合并和关联都还在', m.geom.surfaces.length === nAll && m.joins.length === joins && api.surfaces().length === ns - 2 && api.assoc(f) === Sj && api.surfaceInfo(Sj).parts.length === 2, '面 ' + m.geom.surfaces.length + '，合并 ' + m.joins.length + '，关联 ' + api.assoc(f));
+  };
   S.uirec = async function () {
     // drive the UI (S.hollow), then replay the recorded script from scratch
     await S.hollow();

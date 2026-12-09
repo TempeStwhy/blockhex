@@ -165,8 +165,8 @@
   }
 
   function bvhClosest(bvh, p) {
-    let best = Infinity, bp = null;
-    if (!bvh.nodes.length) return { p: p.slice(), d: Infinity };
+    let best = Infinity, bp = null, bt = -1;
+    if (!bvh.nodes.length) return { p: p.slice(), d: Infinity, t: -1 };
     const stack = [0];
     while (stack.length) {
       const nd = bvh.nodes[stack.pop()];
@@ -175,7 +175,7 @@
         for (let i = nd.s; i < nd.e; i++) {
           const q = closestOnTri(p, bvh.tri, bvh.idx[i] * 9);
           const d = (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2;
-          if (d < best) { best = d; bp = q; }
+          if (d < best) { best = d; bp = q; bt = bvh.idx[i]; }
         }
       } else {
         const a = bvh.nodes[nd.l], b = bvh.nodes[nd.r];
@@ -183,7 +183,7 @@
         else { stack.push(nd.l); stack.push(nd.r); }
       }
     }
-    return { p: bp, d: Math.sqrt(best) };
+    return { p: bp, d: Math.sqrt(best), t: bt };
   }
 
   // classification relies on the exact normals of the STEP tessellation; boundary vertices coming from
@@ -306,18 +306,19 @@
     let lo = 0, hi = cum.length - 1;
     while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] <= target) lo = m; else hi = m; }
     const seg = cum[hi] - cum[lo];
-    return curveSnap(c, V.lerp(c.pts[lo], c.pts[hi], seg > 0 ? (target - cum[lo]) / seg : 0));
+    return curveSnap(c.seg ? c.seg[lo] : c, V.lerp(c.pts[lo], c.pts[hi], seg > 0 ? (target - cum[lo]) / seg : 0));
   };
 
   BH.curveProject = function (c, p) {
-    let best = Infinity, bs = 0, bq = c.pts[0];
+    let best = Infinity, bs = 0, bq = c.pts[0], bi = 0;
     for (let i = 0; i + 1 < c.pts.length; i++) {
       const a = c.pts[i], b = c.pts[i + 1], ab = V.sub(b, a), l2 = V.dot(ab, ab);
       const t = l2 > 0 ? Math.min(1, Math.max(0, V.dot(V.sub(p, a), ab) / l2)) : 0;
       const q = V.lerp(a, b, t), d = V.dist(p, q);
-      if (d < best) { best = d; bq = q; bs = (c.cum[i] + t * (c.cum[i + 1] - c.cum[i])) / c.length; }
+      if (d < best) { best = d; bq = q; bi = i; bs = (c.cum[i] + t * (c.cum[i + 1] - c.cum[i])) / c.length; }
     }
-    const q = curveSnap(c, bq);
+    // a composite curve snaps on the analytic shape of the source curve the segment came from
+    const q = curveSnap(c.seg ? c.seg[bi] : c, bq);
     return { p: q, s: bs, d: V.dist(p, q) };
   };
 
@@ -333,7 +334,14 @@
       const d = V.sub(p, f.o), l = V.len(d);
       if (l > 1e-12 * f.r) return V.add(f.o, V.mul(d, f.r / l));
     }
-    return bvhClosest(s.bvh, p).p;
+    const c = bvhClosest(s.bvh, p);
+    if (s.partEnd && c.t >= 0) {
+      // composite surface: the nearest triangle tells which source surface is hit; use its analytic shape when it has one
+      let k = 0;
+      while (c.t >= s.partEnd[k]) k++;
+      if (s.partRef[k].fit.type !== 'mesh') return BH.surfProject(s.partRef[k], p);
+    }
+    return c.p;
   };
 
   BH.emptyGeometry = function () {
@@ -454,6 +462,95 @@
       }
     }
     return geom;
+  };
+
+  // ---------- composite entities (Magix3D CommandJoinSurfaces / CommandJoinCurves) ----------
+  // Magix3D destroys the joined entities (and the curves lying between two joined surfaces) and puts one composite
+  // entity in their place. Here the ids are array indices that associations refer to, so the sources stay in the
+  // arrays and are only flagged `dead`; every caller treats a dead entity as removed.
+  function sameFit(parts, tol) {
+    const f = parts[0].fit;
+    if (f.type === 'mesh') return { type: 'mesh' };
+    for (const s of parts) {
+      const g = s.fit;
+      if (g.type !== f.type) return { type: 'mesh' };
+      if (f.type === 'plane') { if (Math.abs(V.dot(f.n, g.n)) < 1 - 1e-10 || Math.abs(V.dot(V.sub(g.o, f.o), f.n)) > tol) return { type: 'mesh' }; continue; }
+      if (Math.abs(g.r - f.r) > tol) return { type: 'mesh' };
+      let d = V.sub(g.o, f.o);
+      if (f.type === 'cyl') { if (Math.abs(V.dot(f.a, g.a)) < 1 - 1e-10) return { type: 'mesh' }; d = V.sub(d, V.mul(f.a, V.dot(d, f.a))); }
+      if (V.len(d) > tol) return { type: 'mesh' };
+    }
+    return f;
+  }
+
+  BH.joinSurfaces = function (geom, ids) {
+    ids = [...new Set(ids)];
+    const parts = ids.map(i => geom.surfaces[i]);
+    if (parts.length < 2) throw new Error('合并几何面至少需要 2 个面');
+    if (parts.some(s => !s || s.dead)) throw new Error('要合并的几何面不存在或已被合并');
+    if (parts.some(s => s.solid !== parts[0].solid)) throw new Error('要合并的几何面必须属于同一个几何体');
+    let n = 0;
+    for (const s of parts) n += s.tri.length;
+    const tri = new Float64Array(n), box = newBox(), sum = [0, 0, 0];
+    let o = 0;
+    for (const s of parts) {
+      tri.set(s.tri, o); o += s.tri.length;
+      growBox(box, s.bbox[0]); growBox(box, s.bbox[1]);
+      for (let k = 0; k < 3; k++) sum[k] += s.center[k] * s.tri.length;
+    }
+    const id = geom.surfaces.length, solid = geom.solids[parts[0].solid], seen = new Map();
+    for (const s of parts) for (const c of s.curves) seen.set(c, (seen.get(c) || 0) + 1);
+    const s = {
+      id, solid: solid.id, tri, bvh: buildBVH(tri), bbox: box, fit: sameFit(parts, 2e-6 * (V.dist(box[0], box[1]) || 1)),
+      curves: [], center: V.mul(sum, 1 / n), color: parts[0].color, parts: ids.slice()
+    };
+    if (s.fit.type === 'mesh') { let e = 0; s.partRef = parts; s.partEnd = parts.map(x => (e += x.tri.length / 9)); }
+    // a curve seen once is on the border of the composite, a curve seen twice is inside it and disappears
+    for (const [c, k] of seen) {
+      const cv = geom.curves[c];
+      if (k === 1) { s.curves.push(c); cv.surfs = cv.surfs.map(x => ids.includes(x) ? id : x); }
+      else cv.dead = true;
+    }
+    for (const p of parts) p.dead = true;
+    geom.surfaces.push(s); solid.surfs.push(id);
+    return s;
+  };
+
+  BH.joinCurves = function (geom, ids) {
+    ids = [...new Set(ids)];
+    const parts = ids.map(i => geom.curves[i]);
+    if (parts.length < 2) throw new Error('合并几何线至少需要 2 条线');
+    if (parts.some(c => !c || c.dead)) throw new Error('要合并的几何线不存在或已被合并');
+    if (parts.some(c => c.solid !== parts[0].solid)) throw new Error('要合并的几何线必须属于同一个几何体');
+    const solid = geom.solids[parts[0].solid], tol = 1e-6 * (V.dist(solid.bbox[0], solid.bbox[1]) || 1);
+    // chain the curves end to end; seg[i] is the source curve of segment i (used to snap on its analytic shape)
+    let pts = parts[0].pts.slice(), seg = parts[0].pts.slice(1).map(() => parts[0]);
+    const rest = parts.slice(1);
+    while (rest.length) {
+      const head = pts[0], tail = pts[pts.length - 1];
+      let done = false;
+      for (let q = 0; q < rest.length && !done; q++) {
+        const c = rest[q], a = c.pts[0], b = c.pts[c.pts.length - 1], sg = c.pts.slice(1).map(() => c);
+        if (V.dist(tail, a) <= tol) { pts = pts.concat(c.pts.slice(1)); seg = seg.concat(sg); }
+        else if (V.dist(tail, b) <= tol) { pts = pts.concat(c.pts.slice(0, -1).reverse()); seg = seg.concat(sg); }
+        else if (V.dist(head, b) <= tol) { pts = c.pts.slice(0, -1).concat(pts); seg = sg.concat(seg); }
+        else if (V.dist(head, a) <= tol) { pts = c.pts.slice(1).reverse().concat(pts); seg = sg.concat(seg); }
+        else continue;
+        rest.splice(q, 1); done = true;
+      }
+      if (!done) throw new Error('要合并的几何线没有首尾相连：C' + rest.map(c => c.id).join(' C'));
+    }
+    const closed = pts.length > 2 && V.dist(pts[0], pts[pts.length - 1]) <= tol, cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + V.dist(pts[i - 1], pts[i]));
+    const c = {
+      id: geom.curves.length, solid: solid.id, pts, cum, length: cum[cum.length - 1], closed, type: 'poly', ana: [], seg,
+      surfs: [...new Set(parts.flatMap(p => p.surfs))], ends: [], parts: ids.slice()
+    };
+    if (!closed) for (const p of geom.points) if (p.solid === solid.id && (V.dist(p.p, pts[0]) <= tol || V.dist(p.p, pts[pts.length - 1]) <= tol)) { c.ends.push(p.id); p.curves.push(c.id); }
+    for (const p of parts) p.dead = true;
+    for (const sid of c.surfs) geom.surfaces[sid].curves.push(c.id);
+    geom.curves.push(c); solid.curves.push(c.id);
+    return c;
   };
 
   BH.geomInternals = { closestOnTri, buildBVH, bvhClosest, fitSurface, circle2D, basis };

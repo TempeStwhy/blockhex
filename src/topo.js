@@ -24,7 +24,7 @@
   class Model {
     constructor() {
       this.geom = BH.emptyGeometry();
-      this.sources = [];
+      this.sources = []; this.joins = [];
       this.st = emptyState();
       this.undoStack = []; this.redoStack = [];
       this.mesh = null; this.log = []; this._d = null;
@@ -587,8 +587,8 @@
           const v = this.st.verts[id];
           let best = null, bd = tol;
           for (const pt of g.points) { const d = V.dist(pt.p, v.p); if (d <= bd) { bd = d; best = { t: 'P', id: pt.id }; } }
-          if (!best) { bd = tol; for (const c of g.curves) { const d = BH.curveProject(c, v.p).d; if (d <= bd) { bd = d; best = { t: 'C', id: c.id }; } } }
-          if (!best) { bd = tol; for (const s of g.surfaces) { const d = BH.surfClosest(s, v.p).d; if (d <= bd) { bd = d; best = { t: 'S', id: s.id }; } } }
+          if (!best) { bd = tol; for (const c of g.curves) { if (c.dead) continue; const d = BH.curveProject(c, v.p).d; if (d <= bd) { bd = d; best = { t: 'C', id: c.id }; } } }
+          if (!best) { bd = tol; for (const s of g.surfaces) { if (s.dead) continue; const d = BH.surfClosest(s, v.p).d; if (d <= bd) { bd = d; best = { t: 'S', id: s.id }; } } }
           if (best) { v.a = best; if (move) v.p = this.assocProject(best, v.p); n++; }
         }
         return n;
@@ -729,15 +729,30 @@
       return this.commit('设置分组', () => { for (const b of bids) this.st.blocks[b].g = name; });
     }
 
+    // Magix3D joinSurfaces / joinCurves: several geometric entities become one composite entity, and what was
+    // associated with a source follows to the composite. Like an import, the geometry change itself is not undoable;
+    // it is kept in `joins` so that a saved session can redo it.
+    joinGeometry(t, ids) {
+      const g = t === 'S' ? BH.joinSurfaces(this.geom, ids) : BH.joinCurves(this.geom, ids), st = this.st;
+      this.joins.push({ t, ids: ids.slice() });
+      this.commit(t === 'S' ? '合并几何面' : '合并几何线', () => {
+        const dead = new Set(ids), hit = a => a && a.t === t && dead.has(a.id);
+        for (const id in st.verts) if (hit(st.verts[id].a)) st.verts[id].a.id = g.id;
+        for (const k in st.eA) if (hit(st.eA[k])) st.eA[k].id = g.id;
+        if (t === 'S') for (const k in st.fA) if (dead.has(st.fA[k])) st.fA[k] = g.id;
+      });
+      return g.id;
+    }
+
     clearGeometry() {
-      this.geom = BH.emptyGeometry(); this.sources = [];
+      this.geom = BH.emptyGeometry(); this.sources = []; this.joins = [];
       for (const id in this.st.verts) this.st.verts[id].a = null;
       this.st.eA = {}; this.st.fA = {};
       this.undoStack = []; this.redoStack = []; this.mesh = null;
     }
 
     // ---------- session ----------
-    toJSON() { return { format: 'blockhex-1', st: this.st, sources: this.sources }; }
+    toJSON() { return { format: 'blockhex-1', st: this.st, sources: this.sources, joins: this.joins }; }
     loadState(st) { this.st = st; this._d = null; this.mesh = null; this.undoStack = []; this.redoStack = []; }
   }
 
