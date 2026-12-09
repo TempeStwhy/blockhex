@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>BlockHex block editing tests</title></head>
+<body><pre id="out">RUNNING</pre>
+<script src="../vendor/occt-import-js.js"></script>
+<script src="../build/wasm_b64.js"></script>
+<script src="../build/models_b64.js"></script>
+<script src="../src/geom.js"></script>
+<script src="../src/topo.js"></script>
+<script src="../src/mesh.js"></script>
+<script src="../src/script.js"></script>
+<script>
+(async function () {
+  const out = [], V = BH.V;
+  const log = s => out.push(s);
+  let fails = 0;
+  const check = (name, cond, info) => { if (!cond) fails++; log((cond ? 'PASS ' : 'FAIL ') + name + (info !== undefined ? '  [' + info + ']' : '')); };
+  const throws = fn => { try { fn(); return ''; } catch (e) { return e.message; } };
+  const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const occt = await occtimportjs({ wasmBinary: b64(window.OCCT_WASM_B64) }).catch(() => null);
+  let model, bh;
+  const fresh = () => {
+    model = new BH.Model();
+    bh = BH.createScriptAPI(model, {
+      async loadGeometry(name) {
+        const res = occt.ReadStepFile(b64(window.BH_TEST_STEP[name]), { linearDeflectionType: 'bounding_box_ratio', linearDeflection: 0.001, angularDeflection: 0.1 });
+        BH.buildGeometry(res, name, model.geom);
+      }
+    });
+    return bh;
+  };
+  const nb = () => Object.keys(model.st.blocks).length, nv = () => Object.keys(model.st.verts).length;
+  const kinds = () => { const c = { hex: 0, penta: 0, pyr: 0, bad: 0 }; for (let e = 0; e < model.mesh.ne; e++) { const s = BH.elemShape(model.mesh, e); c[s ? s.type : 'bad']++; } return c; };
+  const near = (a, b, tol) => V.dist(a, b) < (tol || 1e-9);
+  const sec = async (name, fn) => { try { await fn(); } catch (e) { fails++; log('EXCEPTION in ' + name + ': ' + (e && e.stack || e)); } };
+
+  await sec('E1 prism', () => {
+    fresh(); bh.block([0, 0, 0], [1, 1, 1]); bh.setDefaultN(4);
+    check('E1 single merge in a block is refused', /退化成不支持/.test(throws(() => bh.mergeVertices('N1', 'N2'))));
+    bh.fuseEdges('E1-5', 'E2-6');
+    const m = bh.mesh(), k = kinds();
+    check('E1 fuse 2 edges of a block -> prism block', nb() === 1 && nv() === 6, nv() + ' vertices');
+    check('E1 prism mesh 48 hexa + 16 penta, 105 nodes', k.hex === 48 && k.penta === 16 && k.bad === 0 && m.nodes === 105, JSON.stringify(k) + ' nodes ' + m.nodes);
+    check('E1 no negative element', m.negative === 0 && m.qmin > 0, m.qmin);
+    const bdf = BH.exportBDF(model, {});
+    check('E1 BDF has 16 CPENTA', (bdf.match(/^CPENTA/gm) || []).length === 16 && (bdf.match(/^CHEXA/gm) || []).length === 48);
+    bh.split('E1-4', 0.5);
+    check('E1 split the prism across -> 2 blocks, mesh ok', nb() === 2 && bh.mesh().negative === 0, nb());
+    check('E1 split along the collapsed direction refused', /收拢方向/.test(throws(() => bh.split(bh.edgeBetween('N3', 'N4'), 0.5))));
+  });
+
+  await sec('E2 pyramid', () => {
+    fresh(); bh.block([0, 0, 0], [1, 1, 1]); bh.setDefaultN(4);
+    bh.mergeVertices('N1', ['N2', 'N3', 'N4']);
+    const m = bh.mesh(), k = kinds();
+    check('E2 face collapsed to a point -> pyramid block', nv() === 5 && k.pyr === 16 && k.hex === 48 && k.bad === 0 && m.negative === 0, JSON.stringify(k) + ' qmin ' + m.qmin);
+    check('E2 BDF has 16 CPYRAM', (BH.exportBDF(model, {}).match(/^CPYRAM/gm) || []).length === 16);
+  });
+
+  await sec('E3 selective split', () => {
+    fresh(); bh.block([0, 0, 0], [1, 1, 1]); bh.setDefaultN(4);
+    const B2 = bh.extrude(bh.faceAt([1, .5, .5]), 1, 4);
+    const r = bh.split(bh.edgeAt([0, .5, 0]), 0.5, undefined, { only: ['B1'] });
+    check('E3 only B1 is cut', nb() === 3 && r.blocks.length === 1, nb() + ' blocks');
+    const ch = bh.chainOf('N2', 'N3');
+    check('E3 B2 keeps its corners, its edge is a chain of 2 edges', ch.length === 3 && model.st.blocks[2].v.length === 8 && Object.keys(model.st.tile).length === 1, ch.join(' '));
+    let m = bh.mesh();
+    check('E3 mesh conformal: 128 hexa / 225 nodes', m.hexa === 128 && m.nodes === 225 && m.negative === 0, m.hexa + ' / ' + m.nodes);
+    bh.setN([bh.edgeBetween('N2', ch[1])], 3);
+    m = bh.mesh();
+    check('E3 changing one half propagates with the sum constraint', model.N(BH.ekey(2, 3)) === 5 && m.negative === 0 && m.hexa === 5 * 4 * 4 * 2, 'N=' + model.N(BH.ekey(2, 3)) + ' hexa ' + m.hexa);
+    bh.undo(); bh.undo();
+    const r2 = bh.extendSplit(B2, ch[1]);
+    m = bh.mesh();
+    check('E3 extendSplit cuts B2 through the existing vertex', nb() === 4 && Object.keys(model.st.chain).length === 0 && Object.keys(model.st.tile).length === 0 && m.hexa === 128 && m.nodes === 225, nb() + ' blocks ' + m.hexa + ' / ' + m.nodes + ' chains ' + Object.keys(model.st.chain).length);
+    void r2;
+  });
+
+  await sec('E4 fuse blocks / join edges', () => {
+    fresh(); bh.block([0, 0, 0], [2, 1, 1]); bh.setDefaultN(4);
+    const r = bh.split(bh.edgeAt([1, 0, 0]), 0.5);
+    check('E4 split', nb() === 2);
+    bh.fuseBlocks('B1', r.blocks[0]);
+    let m = bh.mesh();
+    check('E4 fuseBlocks -> 1 block with composite edges, same mesh size', nb() === 1 && Object.keys(model.st.chain).length === 4 && Object.keys(model.st.tile).length === 4 && m.hexa === 64 && m.nodes === 125 && m.negative === 0, nb() + ' block, ' + m.hexa + ' / ' + m.nodes);
+    check('E4 joinEdges refused while faces are still cut', /不能接合/.test(throws(() => bh.joinEdges(bh.edgeAt([0.5, 0, 0]), bh.edgeAt([1.5, 0, 0])))));
+    fresh(); bh.block([0, 0, 0], [2, 1, 1]); bh.setDefaultN(4);
+    const v = bh.splitEdgeOnly('E1-2', 0.5)[0];
+    check('E4 splitEdgeOnly keeps the block', nb() === 1 && bh.chainOf('N1', 'N2').length === 3);
+    bh.moveVertex(v, [1, -0.3, 0]);
+    m = bh.mesh();
+    check('E4 block with a bent composite edge meshes', m.hexa === 64 && m.nodes === 125 && m.negative === 0, m.hexa + ' / ' + m.nodes + ' qmin ' + m.qmin.toFixed(3));
+    bh.joinEdges(bh.edgeBetween('N1', v), bh.edgeBetween(v, 'N2'));
+    check('E4 joinEdges removes the vertex', bh.chainOf('N1', 'N2').length === 2 && nv() === 8 && model.N(BH.ekey(1, 2)) === 4, nv() + ' vertices');
+  });
+
+  await sec('E5 unrefine', () => {
+    fresh(); bh.block([0, 0, 0], [1, 1, 1]); bh.setDefaultN(4);
+    const B2 = bh.extrude(bh.faceAt([1, .5, .5]), 1, 4);
+    bh.unrefine(B2, bh.edgeAt([1.5, 0, 0]), 2);
+    const m = bh.mesh();
+    check('E5 unrefine by 2 along x: 64 + 32 hexa', m.hexa === 96 && m.negative === 0, m.hexa);
+    check('E5 ratio must divide the count', /整除/.test(throws(() => bh.unrefine(B2, bh.edgeAt([1.5, 0, 0]), 3))));
+  });
+
+  await sec('E6 hole / copy / extract', () => {
+    fresh(); bh.block([0, 0, 0], [2, 1, 1]);
+    const r = bh.split(bh.edgeAt([1, 0, 0]), 0.5);
+    const n = bh.insertHole([bh.faceAt([1, .5, .5])]);
+    check('E6 insertHole duplicates the 4 vertices of the face', n === 4 && nv() === 16 && model.derive().faces.size === 12, n + ' new, ' + nv() + ' vertices');
+    bh.glue(1e-9);
+    check('E6 glue is the inverse', nv() === 12);
+    const c = bh.copyBlocks(['B1'], 'COPY', [0, 0, 3]);
+    check('E6 copyBlocks', nb() === 3 && nv() === 20 && near(bh.center(c[0]), [0.5, 0.5, 3.5]) && bh.groups().COPY.length === 1, bh.center(c[0]).join(','));
+    const e = bh.extractBlocks([r.blocks[0]], 'OUT');
+    check('E6 extractBlocks detaches the block', nb() === 3 && nv() === 24, nv() + ' vertices');
+    check('E6 extracted block shares nothing', model.st.blocks[+e[0].slice(1)].v.every(v => model.derive().vBlocks.get(v).length === 1));
+  });
+
+  await sec('E7 groups', () => {
+    fresh(); bh.block([0, 0, 0], [1, 1, 1], 'A'); bh.setDefaultN(2);
+    bh.addToGroup(['B1', 'N1', 'E1-2', bh.faceAt([.5, .5, 0])], 'G1');
+    let g = bh.groups();
+    check('E7 addToGroup for block / vertex / edge / face', g.G1.length === 4 && g.A.length === 1, JSON.stringify(g));
+    bh.mesh();
+    const bdf = BH.exportBDF(model, {});
+    check('E7 BDF: node set and element set', /\$ node set 1: G1/.test(bdf) && /\$ element set 2: G1/.test(bdf) && (bdf.match(/^SET1/gm) || []).length === 2);
+    bh.removeFromGroup(['N1', 'B1'], 'G1'); bh.setGroup(['E1-2'], 'G2');
+    g = bh.groups();
+    check('E7 removeFromGroup / setGroup', g.G1.length === 1 && g.G2.length === 1 && g.A.length === 1, JSON.stringify(g));
+  });
+
+  await sec('E8 2D faces', () => {
+    fresh(); bh.setDefaultN(4);
+    const v = [[0, 0, 0], [2, 0, 0], [2, 1, 0], [0, 1, 0]].map(p => bh.vertex(p));
+    check('E8 free vertices', nv() === 4);
+    const e = bh.edge(v[0], v[1]);
+    check('E8 free edge', model.derive().edges.size === 1 && e === 'E1-2');
+    const f = bh.face(v);
+    check('E8 2D face', bh.faces2D().length === 1 && model.derive().edges.size === 4, f);
+    let m = bh.mesh();
+    check('E8 2D face meshed with 16 quads / 25 nodes', m.quads === 16 && m.nodes === 25 && m.hexa === 0, m.quads + ' / ' + m.nodes);
+    check('E8 BDF has CQUAD4 + PSHELL', (BH.exportBDF(model, {}).match(/^CQUAD4/gm) || []).length === 16 && /^PSHELL/m.test(BH.exportBDF(model, {})));
+    const r = bh.split(bh.edgeAt([1, 0, 0]), 0.5);
+    check('E8 split 2D face', bh.faces2D().length === 2 && r.faces.length === 1);
+    const o = bh.ogridFaces(bh.faces2D(), [], 0.5, 2);
+    m = bh.mesh();
+    check('E8 O-grid in 2 faces: 2 + 6 faces', bh.faces2D().length === 8 && o.ring.length === 6 && m.quads === 48 && m.negative === 0, bh.faces2D().length + ' faces, ' + m.quads + ' quads');
+    bh.deleteEntities(o.ring, { keepLower: true });
+    check('E8 deleteEntities keepLower leaves free edges', bh.faces2D().length === 2 && model.derive().edges.size > 7, model.derive().edges.size + ' edges');
+  });
+
+  await sec('E9 revolve', () => {
+    for (const [portion, nblk] of [['quarter', 3], ['half', 4], ['full', 5]]) {
+      fresh(); bh.setDefaultN(4);
+      bh.face([[0, 0, 0], [2, 0, 0], [2, 1, 0], [0, 1, 0]].map(p => bh.vertex(p)));
+      const r = bh.split(bh.edgeAt([0, .5, 0]), 0.5);
+      const trace = bh.edgeBetween(r.vertices[0], r.vertices[1]);
+      const b = bh.revolve(trace, portion, 1);
+      const m = bh.mesh();
+      check('E9 revolve ' + portion + ' with O-grid line: ' + nblk + ' blocks', b.length === nblk && bh.faces2D().length === 0 && m.negative === 0 && m.quads === 0, b.length + ' blocks, ' + m.hexa + ' hexa, qmin ' + m.qmin.toFixed(3));
+    }
+    fresh(); bh.setDefaultN(4);
+    bh.face([[0, 0, 0], [2, 0, 0], [2, 1, 0], [0, 1, 0]].map(p => bh.vertex(p)));
+    const b = bh.revolve(null, 'quarter');
+    const m = bh.mesh(), k = kinds();
+    check('E9 revolve without O-grid line: prism blocks at the axis', b.length === 2 && k.penta === 2 * 16 && k.bad === 0 && m.negative === 0, JSON.stringify(k));
+    fresh(); bh.setDefaultN(4);
+    bh.face([[0, 1, 0], [2, 1, 0], [2, 2, 0], [0, 2, 0]].map(p => bh.vertex(p)));
+    check('E9 face away from the axis, full turn: 4 blocks', bh.revolve(null, 'full').length === 4 && bh.mesh().negative === 0);
+  });
+
+  await sec('E10 delete / transform / ogrid propagate / fuse mid', () => {
+    fresh(); bh.block([0, 0, 0], [2, 1, 1]);
+    bh.split(bh.edgeAt([1, 0, 0]), 0.5);
+    bh.deleteEntities(['N1']);
+    check('E10 deleting a vertex deletes its block', nb() === 1 && nv() === 8);
+    bh.undo();
+    bh.deleteEntities(['B1'], { keepLower: true });
+    check('E10 keepLower: the faces of the block stay as 2D faces', nb() === 1 && bh.faces2D().length === 5 && nv() === 12, bh.faces2D().length + ' 2D faces');
+    fresh(); bh.block([0, 0, 0], [1, 1, 1]);
+    bh.rotate([0, 0, 1], 90, undefined, { center: [1, 0, 0] });
+    check('E10 rotate about an axis through a point', near(bh.pos('N1'), [1, -1, 0], 1e-12), bh.pos('N1').join(','));
+    bh.mirror([1, 0, 0], undefined, [2, 0, 0]);
+    check('E10 mirror about a plane through a point', near(bh.pos('N1'), [3, -1, 0], 1e-12), bh.pos('N1').join(','));
+    bh.scale(2, undefined, [3, -1, 0]);
+    check('E10 scale about a centre', near(bh.pos('N1'), [3, -1, 0], 1e-12));
+    fresh(); bh.block([0, 0, 0], [1, 1, 1]); bh.setDefaultN(4);
+    const B2 = bh.extrude(bh.faceAt([.5, .5, 1]), 1, 4), shared = bh.faceAt([.5, .5, 1]);
+    check('E10 O-grid against a shared face refused without propagate', /相邻块/.test(throws(() => bh.ogrid(['B1'], [shared], 0.5, 2))));
+    const o = bh.ogrid(['B1'], [shared], 0.5, 2, { propagate: true });
+    const m = bh.mesh();
+    check('E10 O-grid with propagate cuts the neighbour too', nb() === 11 && o.inner.length === 2 && m.negative === 0, nb() + ' blocks');
+    void B2;
+    fresh(); bh.block([0, 0, 0], [1, 1, 1]); bh.block([1.2, 0, 0], [2, 1, 1]);
+    bh.fuseFaces(bh.faceAt([1, .5, .5]), bh.faceAt([1.2, .5, .5]), true);
+    check('E10 fuseFaces with the middle option', nv() === 12 && Math.abs(bh.pos(bh.vertexAt([1.1, 0, 0]))[0] - 1.1) < 1e-12, bh.pos(bh.vertexAt([1.1, 0, 0])).join(','));
+    fresh(); bh.block([0, 0, 0], [1, 1, 1]); bh.block([1.2, 0.1, 0], [2, 1, 1]);
+    bh.fuseEdges(bh.edgeAt([1, 0, .5]), bh.edgeAt([1.2, 0.1, .5]));
+    check('E10 fuseEdges of two blocks', nv() === 14);
+  });
+
+  if (occt) await sec('E11 geometry', async () => {
+    fresh(); await bh.importStep('bh_box.step');
+    const b = bh.blockOnSolid('V0', { mode: 'structured' });
+    let m = bh.mesh();
+    const st = model.st, D = model.derive();
+    check('E11 structured block on a box solid: all associated', Object.values(st.verts).every(v => v.a && v.a.t === 'P') && Object.keys(st.eA).length === 12 && Object.keys(st.fA).length === 6, b);
+    check('E11 same mesh size as Magix3D newStructuredTopoOnGeometry (1000 / 1331)', m.hexa === 1000 && m.nodes === 1331, m.hexa + ' / ' + m.nodes);
+    bh.moveVertex('N1', [0.3, 0.2, 0.4]);
+    const S = bh.surfaceAt([1, 0.5, 0]);
+    bh.alignOnSurface('N1', [0.3, 0.2, 5], [0.3, 0.2, 4], S);
+    check('E11 alignOnSurface: line meets the plane z=0', near(bh.pos('N1'), [0.3, 0.2, 0], 1e-9) && bh.assoc('N1') === S, bh.pos('N1').join(','));
+    void D;
+    fresh(); await bh.importStep('bh_cyl.step');
+    let r = bh.blockOnSolid('V0', { mode: 'ogrid', ratio: 0.5 });
+    m = bh.mesh();
+    const dv = bh.surfaceDeviation();
+    check('E11 cylinder O-grid: 5 blocks, same mesh size as Magix3D (5000 / 5731)', nb() === 5 && m.hexa === 5000 && m.nodes === 5731 && m.negative === 0, nb() + ' blocks ' + m.hexa + ' / ' + m.nodes + ' qmin ' + m.qmin.toFixed(3));
+    check('E11 cylinder wall nodes on the surface (R=1)', dv.max < 1e-5 && dv.nodes > 0, dv.max);
+    check('E11 line through the cylinder: 2 intersections refused', /2 个交点/.test(throws(() => bh.alignOnSurface('N1', [-5, 0, 1], [5, 0, 1], bh.surfaces({ type: 'cyl' })[0]))) || bh.surfaces({ type: 'cyl' }).length > 1);
+    fresh(); await bh.importStep('bh_sphere.step');
+    log(bh.describe());
+    r = bh.blockOnSolid('V0', { mode: 'ogrid', ratio: 0.5 });
+    m = bh.mesh();
+    const ds = bh.surfaceDeviation();
+    check('E11 sphere O-grid: 7 blocks, same mesh size as Magix3D (7000 / 7351)', nb() === 7 && m.hexa === 7000 && m.nodes === 7351 && m.negative === 0, nb() + ' blocks ' + m.hexa + ' / ' + m.nodes + ' qmin ' + m.qmin.toFixed(3));
+    check('E11 sphere wall nodes on the surface (R=1)', ds.max < 1e-5 && ds.nodes > 0, ds.max + ' over ' + ds.nodes);
+    void r;
+  }); else { fails++; log('FAIL occt not loaded'); }
+
+  log(fails ? 'RESULT: ' + fails + ' FAILED' : 'RESULT: ALL PASS');
+  document.getElementById('out').textContent = out.join('\n');
+  document.title = 'DONE';
+})();
+</script></body></html>

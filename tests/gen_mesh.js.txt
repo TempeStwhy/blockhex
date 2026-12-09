@@ -1,0 +1,146 @@
+  BH.generateMesh = function (model, opts) {
+    opts = opts || {};
+    const st = model.st, D = model.derive();
+    const X = [];
+    const addNode = p => { X.push(p[0], p[1], p[2]); return X.length / 3 - 1; };
+    const pos = n => [X[3 * n], X[3 * n + 1], X[3 * n + 2]];
+    const vnode = new Map(), egrid = new Map(), fgrid = new Map(), dgrid = new Map();
+    const getV = v => { if (!vnode.has(v)) vnode.set(v, addNode(model.vp(v))); return vnode.get(v); };
+
+    // n is only used for a collapsed edge (x === y) of a degenerate block: all its nodes are the vertex
+    const edgeNodes = (x, y, n) => {
+      if (x === y) return new Array(n + 1).fill(getV(x));
+      const k = ekey(x, y);
+      if (!egrid.has(k)) {
+        const a = Math.min(x, y), b = Math.max(x, y), n = model.N(k), law = st.eLaw[k];
+        const pa = model.vp(a), pb = model.vp(b);
+        let ts = BH.lawParams(law, n, law && law.type === 'hyp' ? model.edgeLength(k) : 0);
+        if (law && law.from === b) ts = ts.map(t => 1 - t).reverse();
+        const pts = model.edgeShape(pa, pb, st.eA[k], ts.slice(1, n));
+        const ids = [getV(a)];
+        for (const p of pts) ids.push(addNode(p));
+        ids.push(getV(b));
+        egrid.set(k, ids);
+      }
+      const ids = egrid.get(k);
+      return x < y ? ids : ids.slice().reverse();
+    };
+
+    // grid of the face with corners c (4 vertices in loop order; a degenerate block repeats some of them)
+    const faceGrid = (c, n1, n2) => {
+      const loop = c.filter((v, i) => v !== c[(i + 3) % 4]), real = loop.length >= 3;
+      const key = real ? fkey(loop) : c.join('_') + ':' + n1 + ':' + n2, cache = real ? fgrid : dgrid;
+      if (cache.has(key)) return cache.get(key);
+      const b0 = edgeNodes(c[0], c[1], n1), b1 = edgeNodes(c[3], c[2], n1), l0 = edgeNodes(c[0], c[3], n2), l1 = edgeNodes(c[1], c[2], n2);
+      if (b0.length - 1 !== n1 || b1.length - 1 !== n1 || l0.length - 1 !== n2 || l1.length - 1 !== n2) throw new Error('面 F' + loop.join('-') + ' 对边段数不一致');
+      const M = n1 + 1, ids = new Int32Array(M * (n2 + 1)).fill(-1);
+      for (let i = 0; i <= n1; i++) { ids[i] = b0[i]; ids[i + M * n2] = b1[i]; }
+      for (let j = 0; j <= n2; j++) { ids[M * j] = l0[j]; ids[n1 + M * j] = l1[j]; }
+      let S = null;
+      if (!real) {
+        // collapsed to an edge or to a point: the inside repeats the nodes of that edge
+        for (let j = 1; j < n2; j++) for (let i = 1; i < n1; i++) ids[i + M * j] = c[0] === c[1] ? l0[j] : b0[i];
+      } else {
+        const pts = new Array(ids.length);
+        for (let q = 0; q < ids.length; q++) if (ids[q] >= 0) pts[q] = pos(ids[q]);
+        tfi2(n1, n2, pts);
+        S = st.fA[key] != null ? model.geom.surfaces[st.fA[key]] : null;
+        for (let j = 1; j < n2; j++) for (let i = 1; i < n1; i++) {
+          const q = i + M * j;
+          ids[q] = addNode(S ? BH.surfProject(S, pts[q]) : pts[q]);
+        }
+      }
+      const F = real ? D.faces.get(key) : null;
+      const g = { c: c.slice(), n1, n2, ids, surf: S ? S.id : null, boundary: !!F && F.blocks.length === 1 };
+      cache.set(key, g);
+      return g;
+    };
+
+    // accessor (i,j) on a face seen from corner A, with i running A->B and j running A->Dv
+    const faceLocal = (A, B, C, Dv, nAB, nAD) => {
+      const want = [A, B, C, Dv], g = faceGrid(want, nAB, nAD), M = g.n1 + 1;
+      const cc = [[0, 0], [g.n1, 0], [g.n1, g.n2], [0, g.n2]];
+      // the grid may come from another block: find which of the 8 placements of the loop matches
+      for (let s = 0; s < 4; s++) for (const dir of [1, 3]) {
+        if (![0, 1, 2, 3].every(q => g.c[(s + dir * q) % 4] === want[q])) continue;
+        const pA = cc[s], pB = cc[(s + dir) % 4], pD = cc[(s + 3 * dir) % 4];
+        const mAB = Math.abs(pB[0] - pA[0]) + Math.abs(pB[1] - pA[1]), mAD = Math.abs(pD[0] - pA[0]) + Math.abs(pD[1] - pA[1]);
+        if (mAB !== nAB || mAD !== nAD) continue;
+        const si = [(pB[0] - pA[0]) / mAB, (pB[1] - pA[1]) / mAB], sj = [(pD[0] - pA[0]) / mAD, (pD[1] - pA[1]) / mAD];
+        return (i, j) => g.ids[(pA[0] + i * si[0] + j * sj[0]) + M * (pA[1] + i * si[1] + j * sj[1])];
+      }
+      throw new Error('面 F' + [...new Set(want)].join('-') + ' 两侧的段数或顶点对应不一致');
+    };
+
+    const only = opts.blocks && opts.blocks.length;
+    const bids = (only ? opts.blocks : Object.keys(st.blocks).map(Number)).slice().sort((a, b) => a - b);
+    const hex = [], hexBlock = [], blockInfo = {};
+    for (const bid of bids) {
+      const v = st.blocks[bid].v, [fI, fJ, fK] = model.blockN(bid);
+      // Magix3D unrefine: the block only takes every r-th node of its faces along a direction (semi-conformal mesh)
+      const r = st.blocks[bid].r || [1, 1, 1], nI = fI / r[0], nJ = fJ / r[1], nK = fK / r[2];
+      if (nI % 1 || nJ % 1 || nK % 1) throw new Error('块 B' + bid + ' 的段数 ' + [fI, fJ, fK].join('×') + ' 不能被反细化系数 ' + r.join('×') + ' 整除');
+      const WI = nI + 1, WJ = nJ + 1, ids = new Int32Array(WI * WJ * (nK + 1)).fill(-1);
+      const at = (i, j, k) => i + WI * (j + WJ * k);
+      const fl = [
+        faceLocal(v[0], v[3], v[7], v[4], fJ, fK), faceLocal(v[1], v[2], v[6], v[5], fJ, fK),
+        faceLocal(v[0], v[1], v[5], v[4], fI, fK), faceLocal(v[3], v[2], v[6], v[7], fI, fK),
+        faceLocal(v[0], v[1], v[2], v[3], fI, fJ), faceLocal(v[4], v[5], v[6], v[7], fI, fJ)
+      ];
+      for (let k = 0; k <= nK; k++) for (let j = 0; j <= nJ; j++) { ids[at(0, j, k)] = fl[0](j * r[1], k * r[2]); ids[at(nI, j, k)] = fl[1](j * r[1], k * r[2]); }
+      for (let k = 0; k <= nK; k++) for (let i = 0; i <= nI; i++) { ids[at(i, 0, k)] = fl[2](i * r[0], k * r[2]); ids[at(i, nJ, k)] = fl[3](i * r[0], k * r[2]); }
+      for (let j = 0; j <= nJ; j++) for (let i = 0; i <= nI; i++) { ids[at(i, j, 0)] = fl[4](i * r[0], j * r[1]); ids[at(i, j, nK)] = fl[5](i * r[0], j * r[1]); }
+      const P = (i, j, k) => pos(ids[at(i, j, k)]);
+      tfi3(nI, nJ, nK, P, (i, j, k, q) => { ids[at(i, j, k)] = addNode(q); });
+      const first = hex.length / 8;
+      let vol = 0;
+      for (let k = 0; k < nK; k++) for (let j = 0; j < nJ; j++) for (let i = 0; i < nI; i++) {
+        const h = [ids[at(i, j, k)], ids[at(i + 1, j, k)], ids[at(i + 1, j + 1, k)], ids[at(i, j + 1, k)],
+          ids[at(i, j, k + 1)], ids[at(i + 1, j, k + 1)], ids[at(i + 1, j + 1, k + 1)], ids[at(i, j + 1, k + 1)]];
+        const c0 = V.mul(V.add(V.add(pos(h[0]), pos(h[1])), V.add(pos(h[2]), pos(h[3]))), 0.25), c1 = V.mul(V.add(V.add(pos(h[4]), pos(h[5])), V.add(pos(h[6]), pos(h[7]))), 0.25);
+        vol += V.dot(V.cross(V.sub(pos(h[2]), pos(h[0])), V.sub(pos(h[3]), pos(h[1]))), V.sub(c1, c0));
+        hex.push(...h); hexBlock.push(bid);
+      }
+      if (vol < 0) for (let e = first; e < hex.length / 8; e++) for (let q = 0; q < 4; q++) { const t = hex[8 * e + q]; hex[8 * e + q] = hex[8 * e + 4 + q]; hex[8 * e + 4 + q] = t; }
+      blockInfo[bid] = { nI, nJ, nK, first, count: nI * nJ * nK };
+    }
+    // 2D faces that belong to no block are meshed with quadrangles
+    const quad = [], quadFace = [];
+    if (!only) for (const id in st.f2 || {}) {
+      const f = st.f2[id];
+      if (D.faces.get(fkey(f.v)).blocks.length) continue;
+      const g = faceGrid(f.v, model.N(ekey(f.v[0], f.v[1])), model.N(ekey(f.v[0], f.v[3]))), M = g.n1 + 1;
+      for (let j = 0; j < g.n2; j++) for (let i = 0; i < g.n1; i++) { quad.push(g.ids[i + M * j], g.ids[i + 1 + M * j], g.ids[i + 1 + M * (j + 1)], g.ids[i + M * (j + 1)]); quadFace.push(+id); }
+    }
+    if (!hex.length && !quad.length) throw new Error('没有可划分的块');
+    const mesh = { X: new Float64Array(X), hex: new Int32Array(hex), hexBlock: new Int32Array(hexBlock), blockInfo, fgrid, egrid, vnode,
+      quad: new Int32Array(quad), quadFace: new Int32Array(quadFace) };
+    mesh.nn = mesh.X.length / 3; mesh.ne = mesh.hex.length / 8; mesh.nq = mesh.quad.length / 4;
+    BH.updateQuality(mesh);
+    model.mesh = mesh;
+    return mesh;
+  };
+
+  // an element of a degenerate block has repeated nodes: prism (6 nodes) or pyramid (5 nodes).
+  // returns {type:'hex'|'penta'|'pyr', n:[node ids]} in Nastran order, or null for an unsupported shape
+  const OPP = [[[0, 1, 2, 3], [4, 5, 6, 7]], [[0, 1, 5, 4], [3, 2, 6, 7]], [[0, 3, 7, 4], [1, 2, 6, 5]]];
+  BH.elemShape = function (mesh, e) {
+    const h = Array.from(mesh.hex.subarray(8 * e, 8 * e + 8)), nd = new Set(h).size, X = mesh.X;
+    if (nd === 8) return { type: 'hex', n: h };
+    const P = n => [X[3 * n], X[3 * n + 1], X[3 * n + 2]];
+    for (const [fa, fb] of OPP) for (const [A, B] of [[fa, fb], [fb, fa]]) {
+      const a = A.map(i => h[i]), b = B.map(i => h[i]), keep = a.map((x, i) => x !== a[(i + 3) % 4]), na = keep.filter(Boolean).length;
+      if (nd === 6 && na === 3 && new Set(b).size === 3 && b.every((x, i) => (x !== b[(i + 3) % 4]) === keep[i])) {
+        let t0 = a.filter((x, i) => keep[i]), t1 = b.filter((x, i) => keep[i]);
+        if (V.dot(V.cross(V.sub(P(t0[1]), P(t0[0])), V.sub(P(t0[2]), P(t0[0]))), V.sub(P(t1[0]), P(t0[0]))) < 0) { t0 = [t0[0], t0[2], t0[1]]; t1 = [t1[0], t1[2], t1[1]]; }
+        return { type: 'penta', n: t0.concat(t1) };
+      }
+      if (nd === 5 && new Set(a).size === 4 && new Set(b).size === 1) {
+        let q = a;
+        if (V.dot(V.cross(V.sub(P(q[1]), P(q[0])), V.sub(P(q[3]), P(q[0]))), V.sub(P(b[0]), P(q[0]))) < 0) q = [q[0], q[3], q[2], q[1]];
+        return { type: 'pyr', n: q.concat([b[0]]) };
+      }
+    }
+    return null;
+  };
+

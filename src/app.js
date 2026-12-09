@@ -151,15 +151,16 @@
     const fp = [], fc = [];
     for (const [k, f] of D.faces) {
       const vis = f.blocks.filter(blockVisible);
-      if (vis.length !== 1) continue;
+      // faces of one visible block, and 2D faces that belong to no block
+      if (f.blocks.length ? vis.length !== 1 : false) continue;
       const P = f.loop.map(v => st.verts[v].p), c = rgb(st.fA[k] != null ? ACOL.S : ACOL.none);
       PK.faces.push({ key: k, P, bid: vis[0] });
-      for (const i of [0, 1, 2, 0, 2, 3]) { fp.push(P[i]); fc.push(c); }
+      for (const i of (P.length === 3 ? [0, 1, 2] : [0, 1, 2, 0, 2, 3])) { fp.push(P[i]); fc.push(c); }
     }
     if (fp.length) Gr.tf.add(new THREE.Mesh(bufGeo(fp, fc), M.tf));
     const ep = [], ec = [], np = [], vset = new Set();
     for (const [k, e] of D.edges) {
-      if (!e.blocks.some(blockVisible)) continue;
+      if (e.blocks.length && !e.blocks.some(blockVisible)) continue;
       const pl = model.edgePolyline(k, 24), a = st.eA[k], c = rgb(a ? ACOL[a.t] : ACOL.none);
       PK.edges.push({ key: k, pl });
       for (let i = 0; i + 1 < pl.length; i++) { ep.push(pl[i], pl[i + 1]); ec.push(c, c); }
@@ -173,6 +174,7 @@
     }
     if (ep.length) Gr.te.add(new THREE.LineSegments(bufGeo(ep, ec), M.te));
     if (np.length) Gr.en.add(new THREE.Points(bufGeo(np), M.en));
+    for (const id in st.verts) if (st.verts[id].free) vset.add(+id);
     const vp = [], vc = [];
     for (const id of vset) {
       const v = st.verts[id];
@@ -214,7 +216,8 @@
     skin.forEach((s, i) => {
       const q = s.q.map(P);
       let c;
-      if (view.color === 'q') c = qcolor(mesh.quality[s.e]);
+      if (s.e < 0) c = [0.72, 0.8, 0.9];
+      else if (view.color === 'q') c = qcolor(mesh.quality[s.e]);
       else if (view.color === 'b') { const t = new THREE.Color().setHSL((mesh.hexBlock[s.e] * 0.618034) % 1, 0.55, 0.62); c = [t.r, t.g, t.b]; }
       else c = [0.72, 0.8, 0.9];
       [0, 1, 2, 0, 2, 3].forEach((v, j) => { pos.set(q[v], i * 18 + j * 3); col.set(c, i * 18 + j * 3); });
@@ -236,7 +239,7 @@
   function rebuildHighlight() {
     clearGroup(Gr.hl);
     const st = model.st, D = model.derive(), pts = [], tris = [];
-    const quad = P => { for (const i of [0, 1, 2, 0, 2, 3]) tris.push(P[i]); };
+    const quad = P => { for (const i of (P.length === 3 ? [0, 1, 2] : [0, 1, 2, 0, 2, 3])) tris.push(P[i]); };
     for (const s of sel) {
       if (s.type === 'tv' && st.verts[s.id]) pts.push(st.verts[s.id].p);
       else if (s.type === 'gp') pts.push(model.geom.points[s.id].p);
@@ -317,8 +320,8 @@
     let best = null, bd = Infinity;
     if ((filt.tf || filt.tb) && show.tf) {
       for (const f of PK.faces) {
-        const t = rayTri(ray.o, ray.d, f.P[0], f.P[1], f.P[2]) || rayTri(ray.o, ray.d, f.P[0], f.P[2], f.P[3]);
-        if (t != null && t < bd) { bd = t; best = filt.tf ? { type: 'tf', id: f.key } : { type: 'tb', id: f.bid }; }
+        const t = rayTri(ray.o, ray.d, f.P[0], f.P[1], f.P[2]) || (f.P.length > 3 ? rayTri(ray.o, ray.d, f.P[0], f.P[2], f.P[3]) : null);
+        if (t != null && t < bd && (filt.tf || f.bid != null)) { bd = t; best = filt.tf ? { type: 'tf', id: f.key } : { type: 'tb', id: f.bid }; }
       }
     }
     if ((filt.gs || filt.gv) && show.gs) {
@@ -365,10 +368,14 @@
         '分布 ' + (law ? LAWNAME[law.type] + '，起点 N' + law.from : '均匀'), '关联 ' + assocStr(st.eA[s.id]), '所属块 ' + e.blocks.map(b => 'B' + b).join(' '));
     } else if (s.type === 'tf') {
       const f = D.faces.get(s.id);
-      L.push('关联 ' + (st.fA[s.id] != null ? '几何面 S' + st.fA[s.id] : '无'), '所属块 ' + f.blocks.map(b => 'B' + b).join(' '), f.blocks.length === 1 ? '外表面' : '内部面');
+      L.push('关联 ' + (st.fA[s.id] != null ? '几何面 S' + st.fA[s.id] : '无'), '所属块 ' + f.blocks.map(b => 'B' + b).join(' '), !f.blocks.length ? '二维面（不属于任何块）' : f.blocks.length === 1 ? '外表面' : '内部面');
+      const fg = model.entityGroups('f', s.id);
+      if (fg.length) L.push('分组 ' + fg.join(', '));
     } else if (s.type === 'tb') {
       const b = st.blocks[s.id];
-      L.push('分组 ' + (b.g || '(无)'), '段数 ' + [[0, 1], [0, 3], [0, 4]].map(([i, j]) => model.N(ekey(b.v[i], b.v[j]))).join(' × '), '顶点 ' + b.v.map(v => 'N' + v).join(' '));
+      const nd = new Set(b.v).size;
+      L.push('分组 ' + (model.blockGroups(s.id).join(', ') || '(无)'), '段数 ' + model.blockN(s.id).join(' × ') + (b.r ? '（反细化 ' + b.r.join('×') + '）' : ''), '顶点 ' + b.v.map(v => 'N' + v).join(' '),
+        nd === 8 ? (model.isComposite(s.id) ? '含复合边 / 复合面（相邻块被单独切过）' : '六面体块') : nd === 6 ? '退化块：三棱柱' : '退化块：四棱锥');
     } else if (s.type === 'gp') L.push('坐标 ' + pstr(g.points[s.id].p));
     else if (s.type === 'gc') { const c = g.curves[s.id]; L.push('类型 ' + ({ line: '直线', circle: '圆/圆弧 r=' + (c.prm ? fmt(c.prm.r) : ''), poly: '一般曲线' }[c.type]) + (c.closed ? '（闭合）' : ''), '长度 ' + fmt(c.length), '相邻面 ' + c.surfs.map(x => 'S' + x).join(' ')); }
     else if (s.type === 'gs') { const f = g.surfaces[s.id].fit; L.push('类型 ' + FITNAME[f.type] + (f.r ? ' r=' + fmt(f.r) : ''), '三角形 ' + g.surfaces[s.id].tri.length / 9); }
@@ -401,9 +408,9 @@
     const bl = $('blockList'); bl.textContent = '';
     for (const id in st.blocks) {
       const b = st.blocks[id], d = document.createElement('div');
-      const n = [[0, 1], [0, 3], [0, 4]].map(([i, j]) => model.N(ekey(b.v[i], b.v[j]))).join('×');
+      const n = model.blockN(+id).join('×');
       d.innerHTML = '<span></span><span></span>';
-      d.firstChild.textContent = 'B' + id + (b.g ? ' [' + b.g + ']' : ''); d.lastChild.textContent = n + (hidden.has(+id) ? ' 隐藏' : '');
+      d.firstChild.textContent = 'B' + id + (b.g ? ' [' + model.blockGroups(+id).join(',') + ']' : ''); d.lastChild.textContent = n + (hidden.has(+id) ? ' 隐藏' : '');
       if (sel.some(s => s.type === 'tb' && s.id === +id)) d.className = 'sel';
       if (hidden.has(+id)) d.className += ' hid';
       d.onclick = () => toggleSel({ type: 'tb', id: +id });
@@ -438,9 +445,11 @@
     setGroup: '设置分组', moveVertex: '移动顶点', setCoord: '修改顶点坐标', align: '对齐顶点', project: '顶点投影到几何', translate: '平移', rotate: '旋转',
     scale: '缩放', mirror: '镜像', associate: '关联几何', unassociate: '取消关联', autoAssocVertices: '顶点自动关联', autoAssocEdges: '边自动关联',
     autoAssocFaces: '面自动关联', autoAssociate: '一键自动关联', setDefaultN: '默认段数', setN: '设置段数', setSize: '按尺寸设段数', setLaw: '设置分布律',
-    reverseLaw: '分布反向', mesh: '生成网格', smooth: '光顺', clearMesh: '清除网格', exportBDF: '导出 BDF', exportVTK: '导出 VTK', undo: '撤销', redo: '重做', session: '打开会话'
+    reverseLaw: '分布反向', fuseEdges: '合并边', fuseFaces: '合并面', insertHole: '插入孔', copyBlocks: '复制块', extractBlocks: '提取块', addToGroup: '加入分组',
+    removeFromGroup: '移出分组', alignOnSurface: '对齐到几何面', splitEdgeOnly: '只切边', extendSplit: '延伸切分', fuseBlocks: '合并两个块', joinEdges: '接合边', unrefine: '反细化块',
+    vertex: '创建顶点', edge: '创建边', face: '创建二维面', ogridFaces: '面 O 型切分', revolve: '旋转生成块', deleteEntities: '删除拓扑实体', mesh: '生成网格', smooth: '光顺', clearMesh: '清除网格', exportBDF: '导出 BDF', exportVTK: '导出 VTK', undo: '撤销', redo: '重做', session: '打开会话'
   };
-  const CREATES = new Set(['blockOnSolid', 'block', 'blockFromVertices', 'extrude']);
+  const CREATES = new Set(['blockOnSolid', 'block', 'blockFromVertices', 'extrude', 'copyBlocks', 'extractBlocks', 'revolve']);
   const viewingPast = () => play.steps.length > 0 && play.idx < play.steps.length - 1;
   function pushStep(line, name) {
     if (name === 'reset') play.steps.length = 0;
@@ -455,7 +464,7 @@
     for (const id in prev.blocks) { const v = prev.blocks[id].v; for (const dir of BH.DIRS) for (const [a, b] of dir) pe.add(ekey(v[a], v[b])); }
     const same = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);
     // a split only shows the new cut loop, not the halves of the edges it cut
-    const cutOnly = s.name === 'split' || s.name === 'splitAt';
+    const cutOnly = s.name === 'split' || s.name === 'splitAt' || s.name === 'extendSplit';
     for (const k of D.edges.keys()) {
       const isNew = !pe.has(k);
       if (isNew && cutOnly && parseKey(k).some(v => prev.verts[v])) continue;
@@ -546,6 +555,10 @@
   const N = type => sel.filter(s => s.type === type).map(nameOf);
   const blocksOrVerts = () => { const b = N('tb'); return b.length ? b : N('tv'); };
   const undef = a => a.length ? a : undefined;
+  const topoNames = () => sel.filter(s => s.type[0] === 't').map(nameOf);
+  const vec3 = (id, name) => { const v = $(id).value.split(/[\s,;]+/).filter(Boolean).map(Number); if (v.length !== 3 || v.some(x => !isFinite(x))) throw new Error(name + ' 需要 3 个数'); return v; };
+  // "only the selected blocks / 2D faces" option of the split commands
+  const splitOnly = () => { if (!$('ckSplitOnly').checked) return undefined; const o = N('tb').concat(sel.filter(s => s.type === 'tf' && model.derive().faces.get(s.id) && !model.derive().faces.get(s.id).blocks.length).map(nameOf)); if (!o.length) throw new Error('勾选了“只切所选”，请同时选中要切的块或二维面'); return { only: o }; };
 
   // every UI operation goes through the script API so that it is recorded as one script line
   const fileCache = {};
@@ -567,8 +580,9 @@
 
   const OPS = {
     opBlockOnSolid: () => run('在几何体上建块', () => {
-      const vs = N('gv');
-      if (vs.length) vs.forEach(v => api.blockOnSolid(v)); else api.blockOnSolid();
+      const vs = N('gv'), mode = $('selSolidMode').value;
+      const opts = mode === 'box' ? undefined : mode === 'ogrid' ? { mode, ratio: num('inOgK', '比例'), n: num('inOgN', '层数') } : { mode };
+      if (vs.length) vs.forEach(v => api.blockOnSolid(v, opts)); else api.blockOnSolid(undefined, opts);
     }),
     opBlockBox: () => run('按范围建块', () => {
       api.block([num('bx0'), num('by0'), num('bz0')], [num('bx1'), num('by1'), num('bz1')]);
@@ -584,20 +598,24 @@
     opSplit: () => run('切分', () => {
       const es = N('te');
       if (es.length !== 1) throw new Error('请选择 1 条边');
-      return '新增 ' + api.split(es[0], num('inSplitT', '比例')).blocks.length + ' 个块';
+      const r = api.split(es[0], num('inSplitT', '比例'), undefined, splitOnly());
+      return '新增 ' + (r.blocks.length + r.faces.length) + ' 个';
     }),
     opOgrid: () => run('O 型切分', () => {
-      const r = api.ogrid(N('tb'), N('tf'), num('inOgK', '比例'), num('inOgN', '层数'));
+      const r = api.ogrid(N('tb'), N('tf'), num('inOgK', '比例'), num('inOgN', '层数'), $('ckOgProp').checked ? { propagate: true } : undefined);
       return '新增 ' + r.ring.length + ' 个环绕块，中心块 ' + r.inner.join(' ');
     }),
-    opDelete: () => run('删除块', () => { api.deleteBlocks(N('tb')); }),
+    opDelete: () => run('删除', () => {
+      const e = topoNames();
+      if (e.every(x => x[0] === 'B') && !$('ckKeepLower').checked) api.deleteBlocks(e); else api.deleteEntities(e, { keepLower: $('ckKeepLower').checked });
+    }),
     opMerge2: () => run('合并顶点', () => {
       const v = N('tv');
-      if (v.length !== 2) throw new Error('请选择 2 个顶点');
-      api.mergeVertices(v[0], v[1]);
+      if (v.length < 2) throw new Error('请选择至少 2 个顶点（其余并入第一个）');
+      api.mergeVertices(v[0], v.length === 2 ? v[1] : v.slice(1), $('ckMid').checked || undefined);
     }),
     opGlue: () => run('粘合重合顶点', () => '合并 ' + api.glue(num('inGlueTol', '容差'), undef(N('tv'))) + ' 对'),
-    opGroup: () => run('设置分组', () => { api.setGroup(N('tb'), $('inGroup').value.trim()); }),
+    opGroup: () => run('设置分组', () => { api.setGroup(topoNames(), $('inGroup').value.trim()); }),
     opHide: () => { ids('tb').forEach(b => hidden.add(b)); sel.length = 0; refreshAll(); },
     opShowAll: () => { hidden.clear(); refreshAll(); },
 
@@ -613,9 +631,97 @@
     }),
     opProject: () => run('投影顶点', () => '移动 ' + api.project(undef(N('tv'))) + ' 个顶点'),
     opTranslate: () => run('平移', () => { api.translate([num('inTx'), num('inTy'), num('inTz')], undef(blocksOrVerts())); }),
-    opRotate: () => run('旋转', () => { api.rotate('xyz'[$('inRotAxis').selectedIndex], num('inRotAng', '角度'), undef(blocksOrVerts())); }),
-    opScale: () => run('缩放', () => { api.scale(num('inScale', '比例'), undef(blocksOrVerts())); }),
-    opMirror: () => run('镜像', () => { api.mirror('xyz'[+$('inMirror').value], undef(blocksOrVerts())); }),
+    opRotate: () => run('旋转', () => {
+      const i = $('inRotAxis').selectedIndex, c = vec3('inCenter', '中心');
+      api.rotate(i < 3 ? 'xyz'[i] : vec3('inRotDir', '方向'), num('inRotAng', '角度'), undef(blocksOrVerts()), c.some(x => x) ? { center: c } : undefined);
+    }),
+    opScale: () => run('缩放', () => { const c = vec3('inCenter', '中心'); api.scale(num('inScale', '比例'), undef(blocksOrVerts()), c.some(x => x) ? c : undefined); }),
+    opMirror: () => run('镜像', () => {
+      const i = +$('inMirror').value, c = vec3('inCenter', '中心');
+      api.mirror(i < 3 ? 'xyz'[i] : vec3('inRotDir', '方向'), undef(blocksOrVerts()), c.some(x => x) ? c : undefined);
+    }),
+
+    // ---- block editing ----
+    opCopy: () => run('复制块', () => {
+      const off = [num('inCpX'), num('inCpY'), num('inCpZ')];
+      return '新块 ' + api.copyBlocks(N('tb'), $('inGroup').value.trim() || undefined, off.some(x => x) ? off : undefined).join(' ');
+    }),
+    opExtract: () => run('提取块', () => '新块 ' + api.extractBlocks(N('tb'), $('inGroup').value.trim()).join(' ')),
+    opSplitAt: () => run('按位置切分', () => {
+      const es = N('te'), ref = sel.filter(s => s.type !== 'te' && s.type !== 'tb' && s.type !== 'tf');
+      if (es.length !== 1 || ref.length !== 1) throw new Error('请选择 1 条边，再选 1 个顶点或几何点 / 线 / 面（取其中心）作为切分位置');
+      const r = api.splitAt(es[0], nameOf(ref[0]), splitOnly());
+      return '新增 ' + (r.blocks.length + r.faces.length) + ' 个';
+    }),
+    opSplitEdgeOnly: () => run('只切边', () => {
+      const es = N('te');
+      if (es.length !== 1) throw new Error('请选择 1 条边');
+      return '新顶点 ' + api.splitEdgeOnly(es[0], num('inSplitT', '比例')).join(' ');
+    }),
+    opExtend: () => run('延伸切分', () => {
+      const ent = N('tb').concat(N('tf')), v = N('tv');
+      if (ent.length !== 1 || v.length !== 1) throw new Error('请选择 1 个块（或二维面）和 1 个落在它边上的顶点');
+      const r = api.extendSplit(ent[0], v[0]);
+      return '新增 ' + (r.blocks.length + r.faces.length) + ' 个';
+    }),
+    opUnrefine: () => run('反细化', () => {
+      const b = N('tb'), e = N('te');
+      if (b.length !== 1 || e.length !== 1) throw new Error('请选择 1 个块和 1 条表示方向的边');
+      api.unrefine(b[0], e[0], num('inUnref', '系数'));
+    }),
+    opFuseEdges: () => run('合并边', () => {
+      const e = N('te');
+      if (e.length !== 2) throw new Error('请选择 2 条边（后选并入先选）');
+      api.fuseEdges(e[0], e[1], $('ckMid').checked);
+    }),
+    opFuseFaces: () => run('合并面', () => {
+      const f = N('tf');
+      if (f.length !== 2) throw new Error('请选择 2 个块面（后选并入先选）');
+      api.fuseFaces(f[0], f[1], $('ckMid').checked);
+    }),
+    opInsertHole: () => run('插入孔', () => '复制了 ' + api.insertHole(N('tf')) + ' 个顶点'),
+    opFuseBlocks: () => run('合并两个块', () => {
+      const b = N('tb');
+      if (b.length !== 2) throw new Error('请选择 2 个共用一个面的块');
+      api.fuseBlocks(b[0], b[1]);
+    }),
+    opJoinEdges: () => run('接合边', () => {
+      const e = N('te');
+      if (e.length !== 2) throw new Error('请选择 2 条首尾相接的边');
+      api.joinEdges(e[0], e[1]);
+    }),
+    opGroupAdd: () => run('加入分组', () => { api.addToGroup(topoNames(), $('inGroup').value.trim()); }),
+    opGroupDel: () => run('移出分组', () => { api.removeFromGroup(topoNames(), $('inGroup').value.trim()); }),
+    opAlignSurf: () => run('对齐到几何面', () => {
+      const v = N('tv'), s = N('gs'), ref = sel.filter(x => x.type === 'tv' || x.type === 'gp').map(nameOf);
+      if (s.length !== 1 || ref.length !== 3 || !v.length || ref[0] !== v[0]) throw new Error('请先选要移动的顶点，再选确定直线的 2 个点（顶点或几何点），最后选 1 个几何面');
+      api.alignOnSurface(ref[0], ref[1], ref[2], s[0]);
+    }),
+    opVertex: () => run('创建顶点', () => {
+      const g = N('gp');
+      return g.length ? g.map(p => api.vertex(p)).join(' ') : api.vertex([num('inVX'), num('inVY'), num('inVZ')]);
+    }),
+    opEdge: () => run('创建边', () => {
+      const v = N('tv'), c = N('gc');
+      if (c.length) return c.map(x => api.edge(x)).join(' ');
+      if (v.length !== 2) throw new Error('请选择 2 个顶点，或选择几何线');
+      return api.edge(v[0], v[1]);
+    }),
+    opFace: () => run('创建二维面', () => {
+      const v = N('tv'), s = N('gs'), mode = $('selFaceMode').value;
+      if (s.length) return s.map(x => api.face(x, { mode, assoc: $('ckFaceAssoc').checked })).join(' ');
+      if (v.length !== 4) throw new Error('请按绕一圈的顺序选 4 个顶点，或选择几何面');
+      return api.face(v);
+    }),
+    opOgridF: () => run('面 O 型切分', () => {
+      const r = api.ogridFaces(N('tf'), N('te'), num('inOgK', '比例'), num('inOgN', '层数'));
+      return '新增 ' + r.ring.length + ' 个环绕面';
+    }),
+    opRevolve: () => run('旋转生成块', () => {
+      const e = N('te');
+      if (e.length > 1) throw new Error('最多选 1 条边作为 O 型线');
+      return '生成 ' + api.revolve(e[0], $('selRevol').value, num('inRevK', '比例')).length + ' 个块';
+    }),
 
     opAssoc: () => run('关联', () => {
       const t = geomTarget(), nv = N('tv'), ne = N('te'), nf = N('tf');
@@ -660,7 +766,7 @@
     opSmooth: () => run('光顺', () => { const q0 = model.mesh ? model.mesh.qmin : 0; const m = api.smooth(num('inSmooth', '迭代')); return '最小质量 ' + q0.toFixed(3) + ' → ' + m.qmin.toFixed(3); }),
     opQThr: () => { view.qthr = parseFloat($('inQThr').value) || 1; rebuildMesh(); },
 
-    opBDF: () => run('导出 BDF', () => { const r = api.exportBDF('blockhex.bdf', { E: $('inE').value, nu: $('inNu').value, rho: $('inRho').value }); return r.grid + ' GRID / ' + r.chexa + ' CHEXA'; }),
+    opBDF: () => run('导出 BDF', () => { const r = api.exportBDF('blockhex.bdf', { E: $('inE').value, nu: $('inNu').value, rho: $('inRho').value }); return r.grid + ' GRID / ' + r.chexa + ' CHEXA' + (r.cpenta ? ' / ' + r.cpenta + ' CPENTA' : '') + (r.cpyram ? ' / ' + r.cpyram + ' CPYRAM' : '') + (r.cquad4 ? ' / ' + r.cquad4 + ' CQUAD4' : ''); }),
     opVTK: () => run('导出 VTK', () => { api.exportVTK('blockhex.vtk'); }),
     opSave: () => saveSession(), opOpen: () => $('fileSession').click(),
     opImport: () => $('fileStep').click(),
@@ -862,7 +968,14 @@
       else {
         const v = model.st.verts[drag.vid];
         let p = [0, 1, 2].map(k => drag.orig[k] + ax.right.getComponent(k) * (x - drag.x0) * wpp - ax.up.getComponent(k) * (y - drag.y0) * wpp);
-        if (v.a) p = model.assocProject(v.a, p);
+        // Magix3D vertex positioning: free in the screen plane, or along X / Y / Z (keys x y z, space = free), or on a chosen curve / surface
+        const lock = +$('selDragAxis').value, cg = $('ckDragGeom').checked ? sel.filter(q => q.type === 'gc' || q.type === 'gs') : [];
+        if (lock >= 0) {
+          const u = [0, 1, 2].map(k => k === lock ? 1 : 0), f = [ax.fwd.x, ax.fwd.y, ax.fwd.z], us = V.sub(u, V.mul(f, V.dot(u, f))), l2 = V.dot(us, us);
+          p = l2 > 1e-6 ? V.add(drag.orig, V.mul(u, V.dot(V.sub(p, drag.orig), us) / l2)) : drag.orig.slice();
+        }
+        if (cg.length === 1) p = cg[0].type === 'gc' ? BH.curveProject(model.geom.curves[cg[0].id], p).p : BH.surfProject(model.geom.surfaces[cg[0].id], p);
+        else if (v.a) p = model.assocProject(v.a, p);
         v.p = p;
         rebuildTopo(); rebuildHighlight();
       }
@@ -892,6 +1005,7 @@
       else if (e.ctrlKey && e.key.toLowerCase() === 'y') { if (!e.repeat) $('btnRedo').click(); e.preventDefault(); }
       else if (e.key === 'Escape') { $('help').hidden = true; clearSel(); }
       else if (e.key === 'Delete') OPS.opDelete();
+      else if ($('ckDrag').checked && 'xyz '.includes(e.key.toLowerCase())) { $('selDragAxis').value = 'xyz'.indexOf(e.key.toLowerCase()); log('拖动方向：' + $('selDragAxis').selectedOptions[0].textContent); e.preventDefault(); }
       else if (e.key === 'ArrowLeft' && play.steps.length) $('pbPrev').click();
       else if (e.key === 'ArrowRight' && play.steps.length) $('pbNext').click();
       else if (e.key.toLowerCase() === 'f') setView('fit');

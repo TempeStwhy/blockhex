@@ -15,11 +15,15 @@
   const ekey = (a, b) => a < b ? a + '_' + b : b + '_' + a;
   const fkey = v => v.slice().sort((a, b) => a - b).join('_');
   const parseKey = k => k.split('_').map(Number);
+  // block-local 4-vertex loop -> loop without the repeated vertices of a degenerate block
+  const loopOf = l4 => l4.filter((v, i) => v !== l4[(i + 3) % 4]);
+  const fkey4 = l4 => fkey(loopOf(l4));
   BH.ekey = ekey; BH.fkey = fkey; BH.parseKey = parseKey;
 
   function emptyState() {
-    return { verts: {}, blocks: {}, eN: {}, eLaw: {}, eA: {}, fA: {}, nv: 1, nb: 1, defN: 10 };
+    return { verts: {}, blocks: {}, eN: {}, eLaw: {}, eA: {}, fA: {}, nv: 1, nb: 1, defN: 10, f2: {}, fe: {}, nf: 1, grp: {}, chain: {}, tile: {} };
   }
+  BH.emptyState = emptyState;
 
   class Model {
     constructor() {
@@ -69,47 +73,97 @@
 
     derive() {
       if (this._d) return this._d;
-      const edges = new Map(), faces = new Map(), vBlocks = new Map();
-      for (const id in this.st.blocks) {
-        const b = this.st.blocks[id], bid = b.id;
-        for (const v of b.v) { if (!vBlocks.has(v)) vBlocks.set(v, []); vBlocks.get(v).push(bid); }
-        for (let d = 0; d < 3; d++) for (const [i, j] of DIRS[d]) {
-          const k = ekey(b.v[i], b.v[j]);
-          if (!edges.has(k)) edges.set(k, { key: k, a: Math.min(b.v[i], b.v[j]), b: Math.max(b.v[i], b.v[j]), blocks: [], faces: [] });
-          edges.get(k).blocks.push(bid);
-        }
-        for (const f of FACES) {
-          const loop = f.map(i => b.v[i]), k = fkey(loop);
-          if (!faces.has(k)) {
-            faces.set(k, { key: k, loop, blocks: [] });
-            for (let i = 0; i < 4; i++) edges.get(ekey(loop[i], loop[(i + 1) % 4])).faces.push(k);
-          }
-          faces.get(k).blocks.push(bid);
-        }
-      }
-      // sheets: classes of topologically parallel edges
+      const st = this.st, edges = new Map(), faces = new Map(), vBlocks = new Map(), used = new Set(), lE = new Set(), lF = new Set();
+      const chain = st.chain || {}, tile = st.tile || {};
+      const edgeK = k => {
+        if (!edges.has(k)) { const [a, b] = parseKey(k); edges.set(k, { key: k, a, b, blocks: [], faces: [] }); }
+        return edges.get(k);
+      };
+      // a logical edge is one edge, or the edges of its chain when it has been cut without cutting its owner
+      const segs = (x, y) => {
+        lE.add(ekey(x, y));
+        const c = chain[ekey(x, y)];
+        if (!c) return [ekey(x, y)];
+        const p = [Math.min(x, y), ...c, Math.max(x, y)];
+        c.forEach(v => used.add(v));
+        return p.slice(1).map((v, i) => ekey(p[i], v));
+      };
       const parent = new Map();
       const find = k => { let r = k; while (parent.get(r) !== r) r = parent.get(r); let c = k; while (parent.get(c) !== r) { const n = parent.get(c); parent.set(c, r); c = n; } return r; };
-      for (const k of edges.keys()) parent.set(k, k);
-      for (const id in this.st.blocks) {
-        const v = this.st.blocks[id].v;
+      const union = keys => { for (const k of keys) if (!parent.has(k)) parent.set(k, k); for (let q = 1; q < keys.length; q++) { const r0 = find(keys[0]), r = find(keys[q]); if (r !== r0) parent.set(r, r0); } };
+      const face = loop => {
+        const k = fkey(loop), n = loop.length;
+        if (!faces.has(k)) {
+          faces.set(k, { key: k, loop, blocks: [] });
+          const plain = [];
+          for (let i = 0; i < n; i++) {
+            const sk = segs(loop[i], loop[(i + 1) % n]);
+            for (const q of sk) edgeK(q).faces.push(k);
+            plain.push(sk.length === 1 ? sk[0] : null);
+          }
+          // opposite sides of a quadrangle carry the same number of segments
+          if (n === 4) for (const [i, j] of [[0, 2], [1, 3]]) if (plain[i] && plain[j]) union([plain[i], plain[j]]);
+        }
+        return faces.get(k);
+      };
+      // a logical face is one face, or the faces paving it
+      const lface = (loop, fn) => {
+        const k = fkey(loop);
+        lF.add(k);
+        if (tile[k]) for (const lf of tile[k]) { lf.forEach(v => used.add(v)); fn(face(lf)); } else fn(face(loop));
+      };
+      for (const id in st.blocks) {
+        const b = st.blocks[id], bid = b.id;
+        for (const v of new Set(b.v)) { if (!vBlocks.has(v)) vBlocks.set(v, []); vBlocks.get(v).push(bid); used.add(v); }
+        // a degenerate block has merged vertices: its collapsed edges do not exist, a face collapsed to an edge or a point neither
         for (let d = 0; d < 3; d++) {
-          const r0 = find(ekey(v[DIRS[d][0][0]], v[DIRS[d][0][1]]));
-          for (let q = 1; q < 4; q++) { const r = find(ekey(v[DIRS[d][q][0]], v[DIRS[d][q][1]])); if (r !== r0) parent.set(r, r0); }
+          const ks = [];
+          for (const [i, j] of DIRS[d]) if (b.v[i] !== b.v[j]) {
+            const sk = segs(b.v[i], b.v[j]);
+            for (const k of sk) { const e = edgeK(k); if (!e.blocks.includes(bid)) e.blocks.push(bid); }
+            if (sk.length === 1) ks.push(sk[0]);
+          }
+          union([...new Set(ks)]);
+        }
+        for (const f of FACES) {
+          const loop = loopOf(f.map(i => b.v[i]));
+          if (loop.length >= 3) lface(loop, F => F.blocks.push(bid));
         }
       }
+      // 2D faces and free edges (entities that belong to no block)
+      for (const id in st.f2 || {}) {
+        const f = st.f2[id];
+        f.v.forEach(v => used.add(v));
+        lface(f.v, F => { if (fkey(F.loop) === fkey(f.v)) F.f2 = f.id; else (F.in2 = F.in2 || []).push(f.id); });
+      }
+      for (const k in st.fe || {}) { const e = edgeK(k); e.free = true; used.add(e.a); used.add(e.b); }
+      for (const k of edges.keys()) if (!parent.has(k)) parent.set(k, k);
+      // sheets: classes of topologically parallel edges
       const classes = new Map();
       for (const k of edges.keys()) { const r = find(k); if (!classes.has(r)) classes.set(r, []); classes.get(r).push(k); edges.get(k).cls = r; }
-      this._d = { edges, faces, vBlocks, classes };
+      this._d = { edges, faces, vBlocks, classes, used, lE, lF };
       return this._d;
     }
 
     normalize() {
       const st = this.st;
       let D = this.derive();
-      for (const id in st.verts) if (!D.vBlocks.has(+id)) delete st.verts[id];
+      // chains and tiles whose owner is gone
+      let stale = false;
+      for (const k in st.tile || {}) if (!D.lF.has(k)) { delete st.tile[k]; stale = true; }
+      if (stale) { this._d = null; D = this.derive(); stale = false; }
+      for (const k in st.chain || {}) if (!D.lE.has(k)) { delete st.chain[k]; stale = true; }
+      if (stale) { this._d = null; D = this.derive(); }
+      for (const id in st.verts) if (!D.used.has(+id) && !st.verts[id].free) delete st.verts[id];
       for (const m of [st.eN, st.eLaw, st.eA]) for (const k in m) if (!D.edges.has(k)) delete m[k];
       for (const k in st.fA) if (!D.faces.has(k)) delete st.fA[k];
+      for (const n in st.grp || {}) {
+        const g = st.grp[n];
+        g.v = g.v.filter(id => st.verts[id]); g.e = g.e.filter(k => D.edges.has(k)); g.f = g.f.filter(k => D.faces.has(k));
+        if (!g.v.length && !g.e.length && !g.f.length) delete st.grp[n];
+      }
+      // with composite edges the counts are tied by sums: make them all explicit so that the default cannot break them
+      if (Object.keys(st.chain || {}).length) for (const k of D.edges.keys()) if (st.eN[k] == null) st.eN[k] = st.defN;
       for (const [, keys] of D.classes) {
         let n = null;
         for (const k of keys) if (st.eN[k] != null) { n = st.eN[k]; break; }
@@ -117,8 +171,20 @@
       }
     }
 
-    N(key) { const n = this.st.eN[key]; return n != null ? n : this.st.defN; }
+    // number of segments of an edge; for a composite edge the sum over its chain
+    N(key) {
+      const c = this.st.chain && this.st.chain[key];
+      if (c) { const [a, b] = parseKey(key); return this.segKeys(a, b).reduce((s, k) => s + this.N(k), 0); }
+      const n = this.st.eN[key];
+      return n != null ? n : this.st.defN;
+    }
     vp(id) { return this.st.verts[id].p; }
+    isDegenerate(bid) { return new Set(this.st.blocks[bid].v).size < 8; }
+    // number of segments of a block along its 3 directions (a collapsed edge takes the count of its parallel edges)
+    blockN(bid) {
+      const v = this.st.blocks[bid].v;
+      return DIRS.map(prs => { const p = prs.find(([i, j]) => v[i] !== v[j]); return p ? this.N(ekey(v[p[0]], v[p[1]])) : 1; });
+    }
 
     // ---------- geometry helpers ----------
     assocProject(a, p) {
@@ -204,6 +270,38 @@
         return this._addBlock(v, group);
       });
     }
+    createBlockPts(P, group) {
+      return this.commit('创建块', () => this._addBlock(P.map(p => this._addVertex(p)), group));
+    }
+    // Magix3D newStructuredTopoOnGeometry: block on a box-like solid, vertices on its 8 points, edges on its
+    // curves, faces on its surfaces
+    createStructuredOnSolid(sid) {
+      const g = this.geom, s = g.solids[sid];
+      if (!s) throw new Error('没有这个几何体');
+      if (s.points.length !== 8 || s.curves.length !== 12 || s.surfs.length !== 6) throw new Error('几何体 V' + sid + ' 不是 8 点 12 线 6 面的六面体形状，不能建带关联的结构块');
+      return this.commit('在几何体上建结构块', () => {
+        const st = this.st, c = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]], left = s.points.slice();
+        const v = c.map(q => {
+          const p = [0, 1, 2].map(k => s.bbox[q[k]][k]);
+          left.sort((x, y) => V.dist(g.points[x].p, p) - V.dist(g.points[y].p, p));
+          const pid = left.shift();
+          return this._addVertex(g.points[pid].p, { t: 'P', id: pid });
+        });
+        const bid = this._addBlock(v, 'V' + sid), bv = st.blocks[bid].v, pt = x => st.verts[x].a.id;
+        for (const prs of DIRS) for (const [i, j] of prs) {
+          const cv = s.curves.find(cid => g.curves[cid].ends.includes(pt(bv[i])) && g.curves[cid].ends.includes(pt(bv[j])));
+          if (cv == null) throw new Error('几何体的角点之间缺少对应的边线，不是六面体形状');
+          st.eA[ekey(bv[i], bv[j])] = { t: 'C', id: cv };
+        }
+        for (const q of FACES) {
+          const ps = q.map(i => pt(bv[i]));
+          const sf = s.surfs.find(f => ps.every(p => g.surfaces[f].curves.some(cid => g.curves[cid].ends.includes(p))));
+          if (sf == null) throw new Error('几何体的角点之间缺少对应的面，不是六面体形状');
+          st.fA[fkey(q.map(i => bv[i]))] = sf;
+        }
+        return bid;
+      });
+    }
     createBlockOnSolid(sid) {
       const s = this.geom.solids[sid];
       if (!s) throw new Error('没有这个几何体');
@@ -218,6 +316,7 @@
       const D = this.derive(), f = D.faces.get(fk);
       if (!f) throw new Error('面不存在');
       if (f.blocks.length !== 1) throw new Error('只能拉伸外边界面');
+      if (f.loop.length !== 4) throw new Error('退化的三角形面不能拉伸');
       return this.commit('拉伸面生成块', () => {
         const P = f.loop.map(i => this.vp(i)), c = V.mean(P);
         const bc = V.mean(this.st.blocks[f.blocks[0]].v.map(i => this.vp(i)));
@@ -234,37 +333,80 @@
       });
     }
 
-    // ---------- split along an edge (whole sheet) ----------
-    splitEdge(key, t) {
+    // ---------- composite edges and faces ----------
+    // An entity that is not cut while a neighbour is keeps its 8 (or 4) corners, as in Magix3D where an Edge is then
+    // made of several CoEdges and a Face of several CoFaces:
+    //   st.chain[a_b]   = vertices inserted on the logical edge a-b, ordered from the smaller id
+    //   st.tile[faceKey] = loops of the faces paving a logical face (all with the same winding)
+    _path(x, y) {
+      const c = this.st.chain && this.st.chain[ekey(x, y)];
+      if (!c) return [x, y];
+      return x < y ? [x, ...c, y] : [x, ...c.slice().reverse(), y];
+    }
+    _setPath(path) {
+      const a = path[0], b = path[path.length - 1], inner = path.slice(1, -1), k = ekey(a, b);
+      if (!this.st.chain) this.st.chain = {};
+      if (!inner.length) delete this.st.chain[k]; else this.st.chain[k] = a < b ? inner : inner.reverse();
+    }
+    segKeys(x, y) { const p = this._path(x, y); return p.slice(1).map((v, i) => ekey(p[i], v)); }
+    // leaves of a logical face, wound like the given loop
+    _leaves(loop) {
+      const t = this.st.tile && this.st.tile[fkey(loop)];
+      if (!t) return [loop.slice()];
+      const side = new Set(this._path(loop[0], loop[1]));
+      let same = true;
+      for (const lf of t) { const i = lf.indexOf(loop[0]); if (i >= 0) same = side.has(lf[(i + 1) % 4]); }
+      return t.map(lf => same ? lf.slice() : [lf[0], lf[3], lf[2], lf[1]]);
+    }
+
+    // ---------- split ----------
+    // Magix3D splitBlocks / splitAllBlocks / splitFaces / splitEdge: the cut starts on an edge and runs through the
+    // blocks and 2D faces of allow = {blocks:[], faces:[]} (null: everything it meets, i.e. the whole sheet).
+    // Where the cut meets an edge that already carries one inserted vertex, that vertex is used (extendSplitBlock).
+    // Entities that touch the cut without being cut get composite edges / faces.
+    splitEdge(key, t, allow) {
       const D = this.derive(), st = this.st;
       if (!D.edges.has(key)) throw new Error('边不存在');
       if (!(t > 1e-6 && t < 1 - 1e-6)) throw new Error('切分比例必须在 0 和 1 之间');
+      const canB = b => !allow || (allow.blocks || []).includes(b), canF = f => !allow || (allow.faces || []).includes(f);
+      const F2D = [[[0, 1], [3, 2]], [[0, 3], [1, 2]]];
+      // logical edge -> entities having it
+      const lmap = new Map(), reg = (x, y, e) => { const k = ekey(x, y); if (!lmap.has(k)) lmap.set(k, []); lmap.get(k).push(e); };
+      for (const id in st.blocks) { const v = st.blocks[id].v; for (let d = 0; d < 3; d++) for (const [i, j] of DIRS[d]) if (v[i] !== v[j]) reg(v[i], v[j], { b: +id }); }
+      for (const id in st.f2) { const v = st.f2[id].v; for (const prs of F2D) for (const [i, j] of prs) reg(v[i], v[j], { f: +id }); }
       const [a0, b0] = parseKey(key);
-      const orient = new Map([[key, [a0, b0]]]), queue = [key], hit = new Map();
+      const orient = new Map([[key, [a0, b0]]]), queue = [key], hit = new Map(), hit2 = new Map();
       while (queue.length) {
         const k = queue.pop(), [f, to] = orient.get(k);
-        for (const bid of D.edges.get(k).blocks) {
-          const bv = st.blocks[bid].v;
+        for (const e of lmap.get(k) || []) {
+          const isB = e.b != null, id = isB ? e.b : e.f;
+          if (isB ? !canB(id) : !canF(id)) continue;
+          const bv = isB ? st.blocks[id].v : st.f2[id].v, prs = isB ? DIRS : F2D;
           let found = null;
-          for (let d = 0; d < 3 && !found; d++) for (const [i, j] of DIRS[d]) {
+          for (let d = 0; d < prs.length && !found; d++) for (const [i, j] of prs[d]) {
             if (bv[i] === f && bv[j] === to) { found = { d, same: true }; break; }
             if (bv[i] === to && bv[j] === f) { found = { d, same: false }; break; }
           }
-          if (hit.has(bid)) {
-            const h = hit.get(bid);
+          if (prs[found.d].some(([i, j]) => bv[i] === bv[j])) throw new Error('切分层经过退化块 B' + id + ' 的收拢方向，无法切分');
+          const hm = isB ? hit : hit2;
+          if (hm.has(id)) {
+            const h = hm.get(id);
             if (h.d !== found.d || h.same !== found.same) throw new Error('该切分层自相交，无法切分');
             continue;
           }
-          hit.set(bid, found);
-          for (const [i, j] of DIRS[found.d]) {
+          hm.set(id, found);
+          for (const [i, j] of prs[found.d]) {
             const kk = ekey(bv[i], bv[j]);
             if (!orient.has(kk)) { orient.set(kk, found.same ? [bv[i], bv[j]] : [bv[j], bv[i]]); queue.push(kk); }
           }
         }
       }
       return this.commit('切分块', () => {
-        const mid = new Map();
+        const mid = new Map(), cutPrim = [], cutFace = [];
         for (const [k, [f, to]] of orient) {
+          const path = this._path(f, to);
+          if (path.length === 3) { mid.set(k, path[1]); continue; }   // already cut there: extend
+          if (path.length > 3) throw new Error('边 E' + f + '-' + to + ' 已经由多段组成，切分位置不确定；请先处理这条复合边');
           let a = st.eA[k] ? Object.assign({}, st.eA[k]) : null;
           if (!a) {
             const ss = new Set();
@@ -274,7 +416,7 @@
           let p = this.edgeShape(this.vp(f), this.vp(to), st.eA[k], [t])[0];
           if (a && !st.eA[k]) p = this.assocProject(a, p);
           const m = this._addVertex(p, a);
-          mid.set(k, m);
+          mid.set(k, m); cutPrim.push([f, m, to]);
           const n = this.N(k), n1 = n >= 2 ? Math.min(n - 1, Math.max(1, Math.round(n * t))) : 1;
           st.eN[ekey(f, m)] = n1; st.eN[ekey(m, to)] = Math.max(1, n - n1);
           if (st.eA[k]) { st.eA[ekey(f, m)] = Object.assign({}, st.eA[k]); st.eA[ekey(m, to)] = Object.assign({}, st.eA[k]); }
@@ -284,8 +426,29 @@
             st.eLaw[ekey(f, m)] = Object.assign({}, law, { from: fromF ? f : m });
             st.eLaw[ekey(m, to)] = Object.assign({}, law, { from: fromF ? m : to });
           }
+          if (st.fe[k]) { delete st.fe[k]; st.fe[ekey(f, m)] = 1; st.fe[ekey(m, to)] = 1; }
         }
-        const created = [];
+        // the face (p0x, p1x, p1y, p0y) is cut between mx and my: attributes of the new edge and of the two halves
+        const cutQuad = (p0x, p1x, p1y, p0y, mx, my) => {
+          if (mx === my) return;
+          const src = ekey(p0x, p0y), ck = ekey(mx, my), old = [p0x, p1x, p1y, p0y], oldK = fkey4(old);
+          const L1 = [p0x, mx, my, p0y], L2 = [mx, p1x, p1y, my];
+          const tl = st.tile && st.tile[oldK];
+          if (tl) {
+            const ks = tl.map(fkey).sort().join('|');
+            if (ks !== [fkey4(L1), fkey4(L2)].sort().join('|')) throw new Error('面 F' + loopOf(old).join('-') + ' 已被别的切分分成多片，不能再沿这个方向切');
+            return;
+          }
+          if (!D.edges.has(ck)) {
+            const n = this.N(src);
+            st.eN[ck] = n;
+            if (st.eLaw[src]) st.eLaw[ck] = Object.assign({}, st.eLaw[src], { from: st.eLaw[src].from === p0x ? mx : my });
+          }
+          const S = st.fA[oldK];
+          if (S != null) { st.fA[fkey4(L1)] = S; st.fA[fkey4(L2)] = S; if (!st.eA[ck]) st.eA[ck] = { t: 'S', id: S }; }
+          cutFace.push([old, L1, L2]);
+        };
+        const created = [], created2 = [];
         for (const [bid, h] of hit) {
           const b = st.blocks[bid], old = b.v.slice(), pairs = DIRS[h.d];
           const ms = pairs.map(([i, j]) => mid.get(ekey(old[i], old[j])));
@@ -294,33 +457,171 @@
           const loop = PAIR_LOOP[h.d];
           for (let q = 0; q < 4; q++) {
             const x = loop[q], y = loop[(q + 1) % 4];
-            const p0x = old[pairs[x][0]], p1x = old[pairs[x][1]], p0y = old[pairs[y][0]], p1y = old[pairs[y][1]];
-            const src = ekey(p0x, p0y), ck = ekey(ms[x], ms[y]);
-            if (st.eN[src] != null) st.eN[ck] = st.eN[src];
-            if (st.eLaw[src]) st.eLaw[ck] = Object.assign({}, st.eLaw[src], { from: st.eLaw[src].from === p0x ? ms[x] : ms[y] });
-            const S = st.fA[fkey([p0x, p1x, p1y, p0y])];
-            if (S != null) {
-              st.fA[fkey([p0x, ms[x], ms[y], p0y])] = S;
-              st.fA[fkey([ms[x], p1x, p1y, ms[y]])] = S;
-              st.eA[ck] = { t: 'S', id: S };
-            }
+            cutQuad(old[pairs[x][0]], old[pairs[x][1]], old[pairs[y][1]], old[pairs[y][0]], ms[x], ms[y]);
           }
           b.v = va;
           const nid = st.nb++;
-          st.blocks[nid] = { id: nid, v: vb, g: b.g };
+          st.blocks[nid] = Object.assign({}, b, { id: nid, v: vb });
+          if (b.gx) st.blocks[nid].gx = b.gx.slice();
+          if (b.r) st.blocks[nid].r = b.r.slice();
           created.push(nid);
         }
-        return { blocks: created, verts: [...mid.values()] };
+        for (const [fid, h] of hit2) {
+          const f = st.f2[fid], v = f.v.slice(), [[i0, j0], [i1, j1]] = F2D[h.d];
+          const m0 = mid.get(ekey(v[i0], v[j0])), m1 = mid.get(ekey(v[i1], v[j1]));
+          cutQuad(v[i0], v[j0], v[j1], v[i1], m0, m1);
+          const A = v.slice(), B = v.slice();
+          A[j0] = m0; A[j1] = m1; B[i0] = m0; B[i1] = m1;
+          f.v = A;
+          const nid = st.nf++;
+          st.f2[nid] = { id: nid, v: B, g: f.g };
+          created2.push(nid);
+        }
+        // entities that were not cut: their edge becomes a chain, their face a set of faces
+        const lE = new Set(), lF = new Map();
+        for (const id in st.blocks) {
+          const v = st.blocks[id].v;
+          for (let d = 0; d < 3; d++) for (const [i, j] of DIRS[d]) lE.add(ekey(v[i], v[j]));
+          for (const q of FACES) { const lp = loopOf(q.map(i => v[i])); if (lp.length === 4) lF.set(fkey(lp), lp); }
+        }
+        for (const id in st.f2) { const v = st.f2[id].v; for (const prs of F2D) for (const [i, j] of prs) lE.add(ekey(v[i], v[j])); lF.set(fkey(v), v); }
+        if (!st.chain) st.chain = {};
+        if (!st.tile) st.tile = {};
+        for (const [f, m, to] of cutPrim) {
+          for (const ck of Object.keys(st.chain)) {
+            const [x, y] = parseKey(ck), path = this._path(x, y);
+            for (let i = 0; i + 1 < path.length; i++) if ((path[i] === f && path[i + 1] === to) || (path[i] === to && path[i + 1] === f)) { path.splice(i + 1, 0, m); this._setPath(path); break; }
+          }
+          if (lE.has(ekey(f, to))) this._setPath([f, m, to]);
+        }
+        for (const [old, L1, L2] of cutFace) {
+          const oldK = fkey4(old);
+          for (const tk of Object.keys(st.tile)) {
+            const i = st.tile[tk].findIndex(lf => fkey(lf) === oldK);
+            if (i < 0) continue;
+            const lf = st.tile[tk][i], q = lf.indexOf(L1[3]), same = lf[(q + 1) % 4] === L1[0];
+            st.tile[tk].splice(i, 1, ...[L1, L2].map(l => same ? l : [l[0], l[3], l[2], l[1]]));
+          }
+          if (lF.has(oldK)) st.tile[oldK] = [L1, L2];
+        }
+        return { blocks: created, faces: created2, verts: [...new Set(mid.values())] };
+      });
+    }
+
+    // Magix3D extendSplitBlock / extendSplitFace: cut one block (or 2D face) through a vertex that already lies on one of its edges
+    extendSplit(ent, vid) {
+      const st = this.st, v = ent.b != null ? st.blocks[ent.b].v : st.f2[ent.f].v;
+      const prs = ent.b != null ? DIRS.flat() : [[0, 1], [3, 2], [0, 3], [1, 2]];
+      for (const [i, j] of prs) {
+        const path = this._path(v[i], v[j]);
+        if (path.length !== 3 || path[1] !== vid) continue;
+        // the logical edge is not in derive(): start from its first segment and cut only this entity
+        return this._splitLogical(v[i], v[j], ent);
+      }
+      throw new Error('顶点 N' + vid + ' 不在这个' + (ent.b != null ? '块' : '面') + '的某条边上（需要是别的切分留在边上的顶点）');
+    }
+    _splitLogical(x, y, ent) {
+      // temporarily present the logical edge as a plain one so that splitEdge can start from it
+      const D = this.derive(), k = ekey(x, y);
+      D.edges.set(k, { key: k, a: Math.min(x, y), b: Math.max(x, y), blocks: [], faces: [] });
+      try { return this.splitEdge(k, 0.5, ent.b != null ? { blocks: [ent.b] } : { faces: [ent.f] }); } finally { this._d = null; }
+    }
+
+    // Magix3D fuse2Blocks: two blocks sharing a face become one; the edges around the removed face are kept,
+    // so the new block has composite edges and faces
+    fuseBlocks(b1, b2) {
+      const st = this.st, A = st.blocks[b1], B = st.blocks[b2];
+      if (b1 === b2) throw new Error('请选择两个不同的块');
+      if (this.isDegenerate(b1) || this.isDegenerate(b2)) throw new Error('退化块不能合并');
+      const common = A.v.filter(v => B.v.includes(v));
+      if (common.length !== 4) throw new Error('两个块必须正好共用一个面');
+      const far = x => {
+        const i = B.v.indexOf(x);
+        for (const prs of DIRS) for (const [p, q] of prs) { if (p === i && !common.includes(B.v[q])) return B.v[q]; if (q === i && !common.includes(B.v[p])) return B.v[p]; }
+      };
+      const near = x => {
+        const i = A.v.indexOf(x);
+        for (const prs of DIRS) for (const [p, q] of prs) { if (p === i && !common.includes(A.v[q])) return A.v[q]; if (q === i && !common.includes(A.v[p])) return A.v[p]; }
+      };
+      const fl = FACES.map(q => q.map(i => A.v[i])).find(l => l.every(v => common.includes(v)));
+      if (!fl) throw new Error('两个块共用的 4 个顶点不构成一个面');
+      return this.commit('合并两个块', () => {
+        if (!st.chain) st.chain = {};
+        if (!st.tile) st.tile = {};
+        for (let i = 0; i < 4; i++) {
+          const x = fl[i], y = fl[(i + 1) % 4];
+          const tiles = this._leaves([near(x), x, y, near(y)]).concat(this._leaves([x, far(x), far(y), y]));
+          st.tile[fkey([near(x), far(x), far(y), near(y)])] = tiles;
+        }
+        for (const x of fl) this._setPath(this._path(near(x), x).concat(this._path(x, far(x)).slice(1)));
+        A.v = A.v.map(v => common.includes(v) ? far(v) : v);
+        delete A.r;
+        delete st.blocks[b2];
+        return b1;
+      });
+    }
+
+    // Magix3D fuseEdges (raboutage), inverse of splitEdge without cutting blocks: the vertex between two edges of a
+    // composite edge is removed. The discretisations are added; a law or an association is kept only if both agree.
+    joinEdges(k1, k2) {
+      const st = this.st, D = this.derive();
+      const A = parseKey(k1), B = parseKey(k2), m = A.find(v => B.includes(v));
+      if (m == null || k1 === k2) throw new Error('两条边必须首尾相接');
+      const a = A.find(v => v !== m), b = B.find(v => v !== m);
+      if (D.vBlocks.has(m)) throw new Error('顶点 N' + m + ' 是块的角点，这两条边不能接合（要去掉一层切分请用“合并两个块”）');
+      for (const id in st.f2) if (st.f2[id].v.includes(m)) throw new Error('顶点 N' + m + ' 是二维面的角点，不能接合');
+      if ([...D.edges.values()].filter(e => e.a === m || e.b === m).length !== 2) throw new Error('顶点 N' + m + ' 上不止这两条边，不能接合');
+      for (const tk in st.tile || {}) if (st.tile[tk].some(lf => lf.includes(m))) throw new Error('顶点 N' + m + ' 还连着面内的切分线，不能接合');
+      return this.commit('接合边', () => {
+        const nk = ekey(a, b), same = (x, y) => JSON.stringify(x || null) === JSON.stringify(y || null);
+        const n = this.N(k1) + this.N(k2);
+        for (const ck of Object.keys(st.chain || {})) {
+          const [x, y] = parseKey(ck), path = this._path(x, y), i = path.indexOf(m);
+          if (i > 0) { path.splice(i, 1); this._setPath(path); }
+        }
+        if (st.fe[k1] || st.fe[k2]) { delete st.fe[k1]; delete st.fe[k2]; st.fe[nk] = 1; }
+        st.eN[nk] = n;
+        if (st.eA[k1] && same(st.eA[k1], st.eA[k2])) st.eA[nk] = st.eA[k1];
+        delete st.verts[m].free;
+        return nk;
+      });
+    }
+
+    // Magix3D unrefineBlock: along the direction of an edge the block takes one node out of `ratio`
+    unrefineBlock(bid, key, ratio) {
+      const v = this.st.blocks[bid].v, [x, y] = parseKey(key);
+      ratio = Math.max(1, ratio | 0);
+      const d = DIRS.findIndex(prs => prs.some(([i, j]) => this._path(v[i], v[j]).some((p, q, arr) => q && ((arr[q - 1] === x && p === y) || (arr[q - 1] === y && p === x)))));
+      if (d < 0) throw new Error('这条边不是块 B' + bid + ' 的边');
+      if (this.blockN(bid)[d] % ratio) throw new Error('该方向段数 ' + this.blockN(bid)[d] + ' 不能被 ' + ratio + ' 整除');
+      return this.commit('反细化块', () => {
+        const b = this.st.blocks[bid], r = (b.r || [1, 1, 1]).slice();
+        r[d] = ratio;
+        if (r.every(q => q === 1)) delete b.r; else b.r = r;
       });
     }
 
     // ---------- O-grid ----------
-    ogrid(bids, excl, k, nl) {
+    // propagate: a block behind an excluded face is cut too, the O-grid line goes on through it up to its opposite face
+    // (Magix3D splitBlocksWithOgrid, propagate_neighbor_block)
+    ogrid(bids, excl, k, nl, propagate) {
       const D = this.derive(), st = this.st;
       const B = new Set(bids.map(Number));
+      excl = (excl || []).slice();
+      for (let i = 0; propagate && i < excl.length; i++) {
+        const f = D.faces.get(excl[i]), out = f && f.blocks.find(b => !B.has(b));
+        if (out == null || !f.blocks.some(b => B.has(b))) continue;
+        const bv = st.blocks[out].v, q = FACES.findIndex(l => fkey4(l.map(j => bv[j])) === excl[i]);
+        if (q < 0) continue;
+        B.add(out);
+        excl.push(fkey4(FACES[q ^ 1].map(j => bv[j])));
+        excl.splice(i--, 1);
+      }
+      for (const b of B) if (this.isComposite(b)) throw new Error('块 B' + b + ' 含复合边或复合面，不能做 O 型切分');
       if (!B.size) throw new Error('请先选择要做 O 型切分的块');
       if (!(k > 0.01 && k < 0.99)) throw new Error('O 型比例必须在 0 和 1 之间');
       nl = Math.max(1, nl | 0);
+      for (const b of B) if (this.isDegenerate(b)) throw new Error('退化块 B' + b + ' 不能做 O 型切分');
       const bf = [];
       for (const [fk, f] of D.faces) {
         const inB = f.blocks.filter(b => B.has(b));
@@ -431,35 +732,223 @@
     _mergePair(keep, drop) {
       const st = this.st;
       if (keep === drop) return;
-      const seen = new Set();
-      for (const id in st.blocks) {
-        const b = st.blocks[id];
-        const nv = b.v.map(v => v === drop ? keep : v);
-        if (new Set(nv).size !== 8) throw new Error('合并会让块 B' + id + ' 退化（同一块内的顶点），不支持退化块');
-        b.v = nv;
-        const k = fkey(nv);
-        if (seen.has(k)) throw new Error('合并后出现两个完全重合的块');
-        seen.add(k);
+      const sub = v => v === drop ? keep : v;
+      for (const id in st.blocks) st.blocks[id].v = st.blocks[id].v.map(sub);
+      for (const id in st.f2) {
+        const f = st.f2[id]; f.v = f.v.map(sub);
+        if (new Set(f.v).size !== 4) throw new Error('合并会让二维面退化');
       }
       const rekey = (mp, isFace) => {
         for (const k of Object.keys(mp)) {
           const ids = parseKey(k);
           if (!ids.includes(drop)) continue;
-          const n = ids.map(v => v === drop ? keep : v);
+          const n = [...new Set(ids.map(sub))];
           const nk = isFace ? fkey(n) : ekey(n[0], n[1]);
-          if (new Set(n).size === n.length && mp[nk] == null) {
+          if (n.length >= (isFace ? 3 : 2) && mp[nk] == null) {
             mp[nk] = mp[k];
             if (!isFace && mp[nk] && mp[nk].from === drop) mp[nk].from = keep;
           }
           delete mp[k];
         }
       };
-      rekey(st.eN, false); rekey(st.eLaw, false); rekey(st.eA, false); rekey(st.fA, true);
+      rekey(st.eN, false); rekey(st.eLaw, false); rekey(st.eA, false); rekey(st.fA, true); rekey(st.fe, false);
+      for (const k of Object.keys(st.chain || {})) {
+        const [x, y] = parseKey(k), path = this._path(x, y).map(sub).filter((v, i, arr) => !i || v !== arr[i - 1]);
+        delete st.chain[k];
+        if (path.length > 2 && path[0] !== path[path.length - 1]) this._setPath(path);
+      }
+      for (const k of Object.keys(st.tile || {})) {
+        const lv = st.tile[k].map(lf => lf.map(sub));
+        delete st.tile[k];
+        if (lv.every(lf => new Set(lf).size === 4)) st.tile[fkey([...new Set(parseKey(k).map(sub))])] = lv;
+      }
+      for (const n in st.grp) {
+        const g = st.grp[n];
+        g.v = [...new Set(g.v.map(sub))];
+        g.e = [...new Set(g.e.map(k => parseKey(k).map(sub)).filter(q => q[0] !== q[1]).map(q => ekey(q[0], q[1])))];
+        g.f = [...new Set(g.f.map(k => fkey([...new Set(parseKey(k).map(sub))])))];
+      }
       if (!st.verts[keep].a && st.verts[drop].a) st.verts[keep].a = st.verts[drop].a;
+      if (st.verts[drop].free) st.verts[keep].free = 1;
       delete st.verts[drop];
     }
-    mergeVertices(keep, drop) {
-      return this.commit('合并顶点', () => this._mergePair(keep, drop));
+    // after merging vertices: a block may stay a hexahedron, or degenerate the way Magix3D allows it -
+    // one face collapsed to an edge (prism, 6 vertices) or to a point (pyramid, 5 vertices)
+    _checkBlocks() {
+      const st = this.st, seen = new Set();
+      for (const id in st.blocks) {
+        const v = st.blocks[id].v, nd = new Set(v).size;
+        if (nd !== 8) {
+          const ok = FACES.some(q => {
+            const l = q.map(i => v[i]);
+            if (nd === 5) return l[0] === l[1] && l[1] === l[2] && l[2] === l[3];
+            return nd === 6 && l[0] !== l[2] && ((l[0] === l[1] && l[2] === l[3]) || (l[0] === l[3] && l[1] === l[2]));
+          });
+          if (!ok) throw new Error('块 B' + id + ' 会退化成不支持的形状：同一块内只能把一个面收拢成一条边（合并边，得到三棱柱）或一个点（合并面的 4 个顶点，得到四棱锥）');
+          if (DIRS.some(prs => prs.every(([i, j]) => v[i] === v[j]))) throw new Error('块 B' + id + ' 会被压扁');
+        }
+        const k = fkey(v);
+        if (seen.has(k)) throw new Error('合并后出现两个完全重合的块');
+        seen.add(k);
+      }
+    }
+    // Magix3D snapVertices: drop is fused into keep; with mid the kept vertex goes to the middle of the two
+    fuseVertexPairs(pairs, mid, label) {
+      return this.commit(label || '合并顶点', () => {
+        for (const [keep, drop] of pairs) {
+          if (keep === drop) continue;
+          if (mid) this.st.verts[keep].p = V.lerp(this.vp(keep), this.vp(drop), 0.5);
+          this._mergePair(keep, drop);
+        }
+        this._checkBlocks();
+      });
+    }
+    mergeVertices(keep, drop, mid) { return this.fuseVertexPairs([[keep, drop]], mid); }
+    // pairs the vertices of two loops by proximity (the pairing with the smallest total distance)
+    _pairLoops(A, B) {
+      const n = A.length, cands = [];
+      for (let s = 0; s < n; s++) for (const dir of [1, -1]) cands.push(A.map((_, i) => B[((s + dir * i) % n + n) % n]));
+      let best = null, bd = Infinity;
+      for (const c of cands) {
+        let d = 0;
+        for (let i = 0; i < n; i++) d += V.dist(this.vp(A[i]), this.vp(c[i]));
+        if (d < bd) { bd = d; best = c; }
+      }
+      return A.map((a, i) => [a, best[i]]);
+    }
+    fuseEdges(k1, k2, mid) {
+      if (k1 === k2) throw new Error('请选择两条不同的边');
+      return this.fuseVertexPairs(this._pairLoops(parseKey(k1), parseKey(k2)), mid, '合并边');
+    }
+    fuseFaces(f1, f2, mid) {
+      const D = this.derive(), A = D.faces.get(f1), B = D.faces.get(f2);
+      if (!A || !B || f1 === f2) throw new Error('请选择两个不同的块面');
+      if (A.loop.length !== B.loop.length) throw new Error('两个面的顶点数不同');
+      return this.fuseVertexPairs(this._pairLoops(A.loop, B.loop), mid, '合并面');
+    }
+
+    // Magix3D insertHole: the selected faces between blocks are duplicated; a vertex is duplicated
+    // only when its blocks are no longer connected to each other without crossing a selected face
+    insertHole(fks) {
+      const D = this.derive(), st = this.st, cut = new Set(fks);
+      if (!cut.size) throw new Error('请先选择块之间的公共面');
+      for (const fk of cut) if (D.faces.get(fk).blocks.length !== 2) throw new Error('只能选两个块之间的公共面');
+      return this.commit('插入孔', () => {
+        const rep = new Map();   // block -> (old vertex -> new vertex)
+        let n = 0;
+        const vs = new Set();
+        for (const fk of cut) D.faces.get(fk).loop.forEach(v => vs.add(v));
+        for (const v of vs) {
+          const bl = D.vBlocks.get(v), comp = new Map(bl.map(b => [b, b]));
+          const find = b => { while (comp.get(b) !== b) b = comp.get(b); return b; };
+          for (const b of bl) for (const q of FACES) {
+            const lp = q.map(i => st.blocks[b].v[i]);
+            if (!lp.includes(v)) continue;
+            const k = fkey([...new Set(lp)]);
+            if (cut.has(k) || !D.faces.has(k)) continue;
+            for (const o of D.faces.get(k).blocks) if (o !== b && comp.has(o)) comp.set(find(o), find(b));
+          }
+          const roots = [...new Set(bl.map(find))].sort((x, y) => x - y);
+          for (const r of roots.slice(1)) {
+            const nv = this._addVertex(this.vp(v), st.verts[v].a ? Object.assign({}, st.verts[v].a) : null);
+            n++;
+            for (const b of bl) if (find(b) === r) { if (!rep.has(b)) rep.set(b, new Map()); rep.get(b).set(v, nv); }
+          }
+        }
+        this._remapBlocks(rep);
+        const D2 = (this._d = null, this.derive());
+        for (const fk of cut) if (D2.faces.has(fk) && D2.faces.get(fk).blocks.length === 2) throw new Error('面 F' + fk.replace(/_/g, '-') + ' 的顶点都仍被未选的面连着，无法分开；请把围成一圈的公共面一起选中');
+        return n;
+      });
+    }
+    // replaces vertices block by block and carries the edge / face attributes over to the renamed entities
+    _remapBlocks(rep) {
+      const st = this.st;
+      for (const [bid, mp] of rep) {
+        const b = st.blocks[bid], old = b.v.slice(), m = v => mp.has(v) ? mp.get(v) : v;
+        for (let d = 0; d < 3; d++) for (const [i, j] of DIRS[d]) {
+          if (old[i] === old[j]) continue;
+          const ok = ekey(old[i], old[j]), nk = ekey(m(old[i]), m(old[j]));
+          if (ok === nk) continue;
+          if (st.eN[ok] != null) st.eN[nk] = st.eN[ok];
+          if (st.eLaw[ok]) st.eLaw[nk] = Object.assign({}, st.eLaw[ok], { from: m(st.eLaw[ok].from) });
+          if (st.eA[ok]) st.eA[nk] = Object.assign({}, st.eA[ok]);
+        }
+        for (const q of FACES) {
+          const lp = [...new Set(q.map(i => old[i]))], ok = fkey(lp), nk = fkey(lp.map(m));
+          if (ok !== nk && st.fA[ok] != null) st.fA[nk] = st.fA[ok];
+        }
+        b.v = old.map(m);
+      }
+    }
+    // Magix3D copy: new blocks on new vertices, same discretisation and associations; offset moves the copy
+    copyBlocks(bids, group, offset) {
+      if (!bids.length) throw new Error('请先选择块');
+      return this.commit('复制块', () => this._copyBlocks(bids, group, offset));
+    }
+    _copyBlocks(bids, group, offset) {
+      const st = this.st, mp = new Map(), rep = new Map(), out = [];
+      for (const v of this.blockVerts(bids)) mp.set(v, this._addVertex(offset ? V.add(this.vp(v), offset) : this.vp(v), !offset && st.verts[v].a ? Object.assign({}, st.verts[v].a) : null));
+      for (const b of bids) {
+        const id = st.nb++;
+        st.blocks[id] = { id, v: st.blocks[b].v.slice(), g: group != null ? group : st.blocks[b].g };
+        rep.set(id, mp); out.push(id);
+      }
+      this._remapBlocks(rep);
+      if (offset) { const news = new Set(mp.values()); for (const mpA of [st.eA, st.fA]) for (const k of Object.keys(mpA)) if (parseKey(k).some(v => news.has(v))) delete mpA[k]; }
+      return out;
+    }
+    // Magix3D extract: the blocks are detached from the rest of the topology and put in a group
+    extractBlocks(bids, group) {
+      if (!bids.length) throw new Error('请先选择块');
+      return this.commit('提取块', () => {
+        const out = this._copyBlocks(bids, group || null);
+        for (const b of bids) delete this.st.blocks[b];
+        return out;
+      });
+    }
+
+    // ---------- groups ----------
+    // a block has a primary group b.g (its PSOLID in the BDF) and further ones in b.gx;
+    // vertices, edges and faces are listed in st.grp[name] = {v:[], e:[], f:[]}
+    blockGroups(b) { return [this.st.blocks[b].g].concat(this.st.blocks[b].gx || []).filter(Boolean); }
+    entityGroups(t, id) {
+      const g = this.st.grp || {};
+      return Object.keys(g).filter(n => g[n][t].includes(id));
+    }
+    // mode = 'add' | 'remove' | 'set' (Magix3D addToGroup / removeFromGroup / setGroup); sel = {verts, edges, faces, blocks}
+    editGroup(mode, sel, name) {
+      name = String(name || '').trim();
+      if (mode !== 'set' && !name) throw new Error('请填写组名');
+      const st = this.st;
+      return this.commit({ add: '加入分组', remove: '移出分组', set: '设置分组' }[mode], () => {
+        for (const b of sel.blocks || []) {
+          let gs = this.blockGroups(b);
+          if (mode === 'set') gs = name ? [name] : [];
+          else if (mode === 'add') { if (!gs.includes(name)) gs.push(name); }
+          else gs = gs.filter(x => x !== name);
+          st.blocks[b].g = gs[0] || '';
+          if (gs.length > 1) st.blocks[b].gx = gs.slice(1); else delete st.blocks[b].gx;
+        }
+        const grp = st.grp || (st.grp = {});
+        for (const [t, ids] of [['v', sel.verts || []], ['e', sel.edges || []], ['f', sel.faces || []]]) for (const id of ids) {
+          if (mode !== 'add') for (const n in grp) if (mode === 'set' || n === name) grp[n][t] = grp[n][t].filter(x => x !== id);
+          if (mode !== 'remove' && name) {
+            if (!grp[name]) grp[name] = { v: [], e: [], f: [] };
+            if (!grp[name][t].includes(id)) grp[name][t].push(id);
+          }
+        }
+      });
+    }
+
+    // Magix3D alignVerticesOnSurface: the vertex goes to the intersection of the line (p1, p2) with the surface
+    // and is associated with it; as in Magix3D exactly one intersection is required
+    alignOnSurface(vid, p1, p2, sid) {
+      const s = this.geom.surfaces[sid];
+      if (!(V.dist(p1, p2) > 0)) throw new Error('两个参考点重合');
+      const hits = BH.surfLineHits(s, p1, V.sub(p2, p1));
+      if (hits.length !== 1) throw new Error(hits.length ? '直线与几何面 S' + sid + ' 有 ' + hits.length + ' 个交点，无法确定对齐位置' : '直线与几何面 S' + sid + ' 没有交点');
+      return this.commit('对齐到几何面', () => { const v = this.st.verts[vid]; v.p = hits[0]; v.a = { t: 'S', id: sid }; });
     }
     mergeCoincident(tol, vids) {
       const ids = (vids && vids.length ? vids : Object.keys(this.st.verts).map(Number)).slice().sort((a, b) => a - b);
@@ -474,6 +963,7 @@
           }
         }
         if (!n) throw new Error('容差内没有重合的顶点');
+        this._checkBlocks();
         return n;
       });
     }
@@ -489,15 +979,27 @@
       if (!vids.length) throw new Error('请先选择顶点');
       return this.commit('修改顶点坐标', () => { for (const id of vids) this.st.verts[id].p[axis] = val; });
     }
+    // Magix3D alignVertices: projection on the segment (v1, v2); a vertex that would land on an end is spread evenly
+    // instead, and a vertex associated with a curve or a surface is projected back on it (at most 10 rounds)
     alignVertices(vids, v1, v2) {
-      const a = this.vp(v1), d = V.sub(this.vp(v2), a), l2 = V.dot(d, d);
+      const a = this.vp(v1), b = this.vp(v2), d = V.sub(b, a), l2 = V.dot(d, d);
       if (!(l2 > 0)) throw new Error('两个参考顶点重合');
+      const list = vids.filter(id => id !== v1 && id !== v2), n = list.length;
       return this.commit('对齐顶点', () => {
-        for (const id of vids) {
-          if (id === v1 || id === v2) continue;
-          const p = this.vp(id);
-          this.st.verts[id].p = V.add(a, V.mul(d, V.dot(V.sub(p, a), d) / l2));
-        }
+        list.forEach((id, i) => {
+          const v = this.st.verts[id];
+          const onSeg = p => {
+            const t = V.dot(V.sub(p, a), d) / l2;
+            return t <= 0 || t >= 1 ? V.lerp(a, b, (n - i) / (n + 1)) : V.add(a, V.mul(d, t));
+          };
+          let p = onSeg(v.p);
+          if (v.a && v.a.t !== 'P') for (let it = 0; it < 10; it++) {
+            const q = this.assocProject(v.a, p);
+            if (V.dist(q, p) < 1e-12 * Math.sqrt(l2)) { p = q; break; }
+            p = this.assocProject(v.a, onSeg(q));
+          }
+          v.p = p;
+        });
       });
     }
     projectVertices(vids) {
@@ -556,7 +1058,7 @@
           if (!f) continue;
           if (!target) { delete st.fA[k]; continue; }
           st.fA[k] = target.id;
-          for (let i = 0; i < 4; i++) setE(ekey(f.loop[i], f.loop[(i + 1) % 4]), true);
+          for (let i = 0; i < f.loop.length; i++) setE(ekey(f.loop[i], f.loop[(i + 1) % f.loop.length]), true);
         }
         if (move && target) for (const id of touched) st.verts[id].p = this.assocProject(st.verts[id].a, st.verts[id].p);
       });
@@ -629,8 +1131,8 @@
           const f = D.faces.get(k);
           if (!f) continue;
           let common = null, ok = true;
-          for (let i = 0; i < 4 && ok; i++) {
-            const a = st.eA[ekey(f.loop[i], f.loop[(i + 1) % 4])];
+          for (let i = 0; i < f.loop.length && ok; i++) {
+            const a = st.eA[ekey(f.loop[i], f.loop[(i + 1) % f.loop.length])];
             if (!a) { ok = false; break; }
             const ss = a.t === 'S' ? [a.id] : g.curves[a.id].surfs;
             common = common ? common.filter(s => ss.includes(s)) : ss.slice();
@@ -646,9 +1148,9 @@
     }
     boundary() {
       const D = this.derive(), faces = [], edges = new Set(), verts = new Set();
-      for (const [k, f] of D.faces) if (f.blocks.length === 1) {
+      for (const [k, f] of D.faces) if (f.blocks.length === 1 || (!f.blocks.length && f.f2 != null)) {
         faces.push(k);
-        for (let i = 0; i < 4; i++) { verts.add(f.loop[i]); edges.add(ekey(f.loop[i], f.loop[(i + 1) % 4])); }
+        for (let i = 0; i < f.loop.length; i++) { verts.add(f.loop[i]); edges.add(ekey(f.loop[i], f.loop[(i + 1) % f.loop.length])); }
       }
       return { faces, edges: [...edges], verts: [...verts] };
     }
@@ -660,12 +1162,325 @@
       return { nv, ne, nf };
     }
 
+    // ---------- free vertices, edges, 2D faces ----------
+    // Magix3D newTopoVertex / newTopoEdge / newFreeTopoOnGeometry(surface): entities that belong to no block
+    createVertex(p, a) {
+      return this.commit('创建顶点', () => { const id = this._addVertex(a ? this.assocProject(a, p) : p, a); this.st.verts[id].free = 1; return id; });
+    }
+    createEdge(v1, v2) {
+      const k = ekey(v1, v2);
+      if (v1 === v2) throw new Error('请选择两个不同的顶点');
+      if (this.derive().edges.has(k) || (this.st.chain && this.st.chain[k])) throw new Error('这两个顶点之间已经有边');
+      return this.commit('创建边', () => { this.st.fe[k] = 1; return k; });
+    }
+    // vertex associated with a geometric point (created when there is none yet)
+    _vertexOnPoint(pid) {
+      for (const id in this.st.verts) { const a = this.st.verts[id].a; if (a && a.t === 'P' && a.id === pid) return +id; }
+      return this._addVertex(this.geom.points[pid].p, { t: 'P', id: pid });
+    }
+    createEdgeOnCurve(cid) {
+      const c = this.geom.curves[cid];
+      if (c.closed || c.ends.length !== 2 || c.ends[0] === c.ends[1]) throw new Error('闭合曲线没有两个端点，不能直接建一条边');
+      return this.commit('由曲线创建边', () => {
+        const k = ekey(this._vertexOnPoint(c.ends[0]), this._vertexOnPoint(c.ends[1]));
+        if (this.derive().edges.has(k)) throw new Error('这条曲线两端的顶点之间已经有边');
+        this.st.fe[k] = 1; this.st.eA[k] = { t: 'C', id: cid };
+        return k;
+      });
+    }
+    _addFace2(v, group) {
+      const st = this.st;
+      if (new Set(v).size !== 4) throw new Error('需要 4 个不同的顶点');
+      const k = fkey(v);
+      for (const id in st.f2) if (fkey(st.f2[id].v) === k) throw new Error('这 4 个顶点上已经有二维面');
+      const id = st.nf++;
+      st.f2[id] = { id, v: v.slice(), g: group || '' };
+      for (let i = 0; i < 4; i++) delete st.fe[ekey(v[i], v[(i + 1) % 4])];
+      return id;
+    }
+    createFace(vids, group) {
+      if (vids.length !== 4) throw new Error('请按绕一圈的顺序选 4 个顶点');
+      return this.commit('创建二维面', () => this._addFace2(vids, group));
+    }
+    // the 4 corner points and 4 curves of a four-sided surface, in loop order; null otherwise
+    _surfLoop(sid) {
+      const g = this.geom, cs = g.surfaces[sid].curves.map(c => g.curves[c]);
+      if (cs.length !== 4 || cs.some(c => c.ends.length !== 2 || c.ends[0] === c.ends[1])) return null;
+      const pts = [cs[0].ends[0]], curves = [], left = cs.slice();
+      for (let i = 0; i < 4; i++) {
+        const q = left.findIndex(c => c.ends.includes(pts[i]));
+        if (q < 0) return null;
+        const c = left.splice(q, 1)[0];
+        curves.push(c.id); pts.push(c.ends[0] === pts[i] ? c.ends[1] : c.ends[0]);
+      }
+      return pts[4] === pts[0] && new Set(pts).size === 4 ? { pts: pts.slice(0, 4), curves } : null;
+    }
+    // mode 'structured': four-sided surface, vertices on its points, edges on its curves, face on the surface
+    // mode 'free': no association for the vertices and the edges; the face is associated when assoc is true
+    createFaceOnSurface(sid, mode, assoc, group) {
+      const s = this.geom.surfaces[sid], lp = this._surfLoop(sid);
+      if (mode === 'unstructured') throw new Error('非结构面需要三角形网格，BlockHex 只生成四边形 / 六面体，未实现');
+      if (mode === 'structured' && !lp) throw new Error('几何面 S' + sid + ' 不是由 4 条边围成的，不能建结构面（可用“自由面”）');
+      return this.commit('由曲面创建面', () => {
+        const st = this.st;
+        let v;
+        if (mode === 'structured') {
+          v = lp.pts.map(p => this._vertexOnPoint(p));
+          lp.curves.forEach((c, i) => { st.eA[ekey(v[i], v[(i + 1) % 4])] = { t: 'C', id: c }; });
+        } else if (lp) v = lp.pts.map(p => this._addVertex(this.geom.points[p].p));
+        else {
+          // bounding rectangle of the surface in its mean plane
+          const ext = [0, 1, 2].map(k => s.bbox[1][k] - s.bbox[0][k]), n = s.fit.type === 'plane' ? s.fit.n : [0, 1, 2].map(k => k === ext.indexOf(Math.min(...ext)) ? 1 : 0);
+          const [u, w] = BH.geomInternals.basis(n), c = s.center;
+          let r = [Infinity, -Infinity, Infinity, -Infinity];
+          for (let o = 0; o < s.tri.length; o += 3) { const d = [s.tri[o] - c[0], s.tri[o + 1] - c[1], s.tri[o + 2] - c[2]], x = V.dot(d, u), y = V.dot(d, w); r = [Math.min(r[0], x), Math.max(r[1], x), Math.min(r[2], y), Math.max(r[3], y)]; }
+          v = [[r[0], r[2]], [r[1], r[2]], [r[1], r[3]], [r[0], r[3]]].map(([x, y]) => this._addVertex(V.add(c, V.add(V.mul(u, x), V.mul(w, y)))));
+        }
+        const id = this._addFace2(v, group);
+        if (mode === 'structured' || assoc) st.fA[fkey(v)] = sid;
+        return id;
+      });
+    }
+
+    // Magix3D splitFacesWithOgrid: O-grid in a set of 2D faces; excl = boundary edges without a ring face
+    ogridFaces(fids, excl, k, nl) {
+      const st = this.st, F = new Set(fids.map(Number));
+      if (!F.size) throw new Error('请先选择二维面');
+      if (!(k > 0.01 && k < 0.99)) throw new Error('O 型比例必须在 0 和 1 之间');
+      nl = Math.max(1, nl | 0);
+      const cnt = new Map(), ex = new Set(excl || []);
+      for (const id of F) {
+        const v = st.f2[id].v;
+        if (st.tile && st.tile[fkey(v)]) throw new Error('复合面不能做 O 型切分');
+        for (let i = 0; i < 4; i++) { const ek = ekey(v[i], v[(i + 1) % 4]); if (!cnt.has(ek)) cnt.set(ek, []); cnt.get(ek).push({ id, x: v[i], y: v[(i + 1) % 4] }); }
+      }
+      for (const e of ex) if (!cnt.has(e) || cnt.get(e).length !== 1) throw new Error('排除边必须是所选面组的外边');
+      const active = [...cnt].filter(([ek, l]) => l.length === 1 && !ex.has(ek)).map(([ek, l]) => Object.assign({ key: ek }, l[0]));
+      if (!active.length) throw new Error('不能把所有边都排除');
+      const VA = new Set();
+      for (const e of active) { VA.add(e.x); VA.add(e.y); }
+      const centre = v => {
+        // internal edges at v (shared inside the selection, or excluded): the vertex slides along them, else towards the face centre
+        const inner = [...cnt].filter(([ek, l]) => (l.length === 2 || ex.has(ek)) && parseKey(ek).includes(v)).map(([ek]) => parseKey(ek).find(x => x !== v));
+        if (inner.length) return V.mean(inner.map(o => V.lerp(this.vp(v), this.vp(o), 0.5)));
+        const f = [...F].find(id => st.f2[id].v.includes(v));
+        return V.mean(st.f2[f].v.map(x => this.vp(x)));
+      };
+      const centres = new Map([...VA].map(v => [v, centre(v)]));
+      return this.commit('面 O 型切分', () => {
+        const map = new Map();
+        for (const v of VA) {
+          const c = centres.get(v);
+          let p = V.add(c, V.mul(V.sub(this.vp(v), c), k)), a = null;
+          const exA = [...ex].filter(ek => parseKey(ek).includes(v)).map(ek => st.eA[ek]).filter(Boolean);
+          if (exA.length === 1) { a = Object.assign({}, exA[0]); p = this.assocProject(a, p); }
+          map.set(v, this._addVertex(p, a));
+        }
+        const m = v => map.has(v) ? map.get(v) : v, activeK = new Set(active.map(e => e.key)), ring = [];
+        for (const id of F) {
+          const f = st.f2[id], old = f.v.slice(), S = st.fA[fkey(old)];
+          for (let i = 0; i < 4; i++) {
+            const x = old[i], y = old[(i + 1) % 4], ok = ekey(x, y), nk = ekey(m(x), m(y));
+            if (ok === nk) continue;
+            if (st.eN[ok] != null) st.eN[nk] = st.eN[ok];
+            if (st.eLaw[ok]) st.eLaw[nk] = Object.assign({}, st.eLaw[ok], { from: m(st.eLaw[ok].from) });
+            if (st.eA[ok] && !activeK.has(ok)) st.eA[nk] = Object.assign({}, st.eA[ok]);
+            else if (S != null) st.eA[nk] = { t: 'S', id: S };
+          }
+          f.v = old.map(m);
+          if (S != null) st.fA[fkey(f.v)] = S;
+        }
+        for (const e of active) {
+          const S = st.fA[fkey(st.f2[e.id].v)], lp = [e.x, e.y, m(e.y), m(e.x)], nid = st.nf++;
+          st.f2[nid] = { id: nid, v: lp, g: st.f2[e.id].g };
+          ring.push(nid);
+          if (S != null) st.fA[fkey(lp)] = S;
+          for (const v of [e.x, e.y]) { st.eN[ekey(v, m(v))] = nl; if (S != null && !st.eA[ekey(v, m(v))]) st.eA[ekey(v, m(v))] = { t: 'S', id: S }; }
+        }
+        return { ring, inner: [...F] };
+      });
+    }
+
+    // Magix3D makeBlocksByRevol: blocks by revolution of the 2D faces around the X axis.
+    // portion 'quarter' | 'half' | 'full'; trace = an edge of the O-grid line drawn in the 2D faces (or null);
+    // ratio moves the 45-degree vertices of that line: 1 -> square central block (radius * sqrt(2)), 0 -> on the circle.
+    // Copies are made at 0/45/90 (quarter), 0/45/135/180 (half), 45/135/225/315 (full), as Magix3D does.
+    revolve(trace, portion, ratio) {
+      const st = this.st, D = this.derive(), ids = Object.keys(st.f2).map(Number);
+      if (!ids.length) throw new Error('没有二维面可旋转');
+      const angles = { quarter: [0, 45, 90], half: [0, 45, 135, 180], full: [45, 135, 225, 315] }[portion];
+      if (!angles) throw new Error('旋转范围必须是 quarter / half / full');
+      if (ratio == null) ratio = 1;
+      let scale = 0;
+      for (const id of ids) for (const v of st.f2[id].v) scale = Math.max(scale, V.len(this.vp(v)));
+      const onAxis = v => Math.hypot(this.vp(v)[1], this.vp(v)[2]) < 1e-9 * (scale || 1);
+      for (const id of ids) { const v = st.f2[id].v; if ((st.tile && st.tile[fkey(v)]) || v.some((x, i) => st.chain && st.chain[ekey(x, v[(i + 1) % 4])])) throw new Error('二维面含复合边，不能旋转'); }
+      // edges of the 2D faces, and the O-grid line: it goes straight on across each vertex
+      const e2 = new Map();
+      for (const id of ids) { const v = st.f2[id].v; for (let i = 0; i < 4; i++) { const k = ekey(v[i], v[(i + 1) % 4]); if (!e2.has(k)) e2.set(k, []); e2.get(k).push(id); } }
+      const T = new Set();
+      if (trace != null) {
+        if (!e2.has(trace)) throw new Error('O 型线必须是二维面的一条边');
+        const queue = [trace];
+        T.add(trace);
+        while (queue.length) {
+          const k = queue.pop();
+          for (const v of parseKey(k)) {
+            const next = [...e2.keys()].filter(o => o !== k && parseKey(o).includes(v) && !e2.get(o).some(f => e2.get(k).includes(f)));
+            if (next.length === 1 && !T.has(next[0])) { T.add(next[0]); queue.push(next[0]); }
+          }
+        }
+      }
+      const under = new Set(), stack = ids.filter(id => T.size && st.f2[id].v.filter(onAxis).length === 2);
+      while (stack.length) {
+        const id = stack.pop();
+        if (under.has(id)) continue;
+        under.add(id);
+        const v = st.f2[id].v;
+        for (let i = 0; i < 4; i++) { const k = ekey(v[i], v[(i + 1) % 4]); if (!T.has(k)) for (const o of e2.get(k)) if (!under.has(o)) stack.push(o); }
+      }
+      const centre = [];
+      for (const id of under) {
+        const v = st.f2[id].v, i = [0, 1, 2, 3].find(q => onAxis(v[q]) && onAxis(v[(q + 1) % 4]));
+        if (i == null || !T.has(ekey(v[(i + 2) % 4], v[(i + 3) % 4]))) throw new Error('O 型线下方的面必须一边在旋转轴上、对边在 O 型线上（只能有一层）');
+        centre.push({ id, a1: v[i], a2: v[(i + 1) % 4], t2: v[(i + 2) % 4], t1: v[(i + 3) % 4] });
+      }
+      const TV = new Set();
+      for (const k of T) parseKey(k).forEach(v => { if (!onAxis(v)) TV.add(v); });
+      return this.commit('旋转生成块', () => {
+        const s = ratio * (Math.SQRT2 - 1) + 1, copies = new Map(), orig = new Map(Object.keys(st.verts).map(id => [+id, st.verts[id].p.slice()]));
+        const at = (v, q) => {
+          if (onAxisOrig(v)) return v;
+          const key = v + ':' + q;
+          if (copies.has(key)) return copies.get(key);
+          const p0 = orig.get(v), a = angles[q] * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a), f = angles[q] % 90 === 45 && TV.has(v) ? s : 1;
+          const p = [p0[0], f * (c * p0[1] - sn * p0[2]), f * (sn * p0[1] + c * p0[2])];
+          let id;
+          if (q === 0) { id = v; if (angles[0] !== 0) { st.verts[v].p = p; st.verts[v].a = null; } }
+          else id = this._addVertex(p);
+          copies.set(key, id);
+          return id;
+        };
+        const onAxisOrig = v => Math.hypot(orig.get(v)[1], orig.get(v)[2]) < 1e-9 * (scale || 1);
+        const nA = angles.length, nSec = portion === 'full' ? 4 : nA - 1, out = [];
+        const nr = centre.length ? this.N(ekey(centre[0].a1, centre[0].t1)) : 0;
+        const nAz = q => !centre.length ? st.defN : (portion === 'quarter' ? nr : portion === 'full' ? 2 * nr : (q === 1 ? 2 * nr : nr));
+        const attrs = [];
+        for (const [k] of e2) { const [x, y] = parseKey(k); attrs.push([x, y, st.eN[k], st.eLaw[k]]); }
+        const groupOf = id => st.f2[id].g;
+        for (const id of ids) {
+          if (under.has(id)) continue;
+          const v = st.f2[id].v;
+          for (let q = 0; q < nSec; q++) {
+            const q1 = (q + 1) % nA, bv = v.map(x => at(x, q)).concat(v.map(x => at(x, q1))), bid = st.nb++;
+            st.blocks[bid] = { id: bid, v: this._orient(bv), g: groupOf(id) };
+            out.push(bid);
+            for (const x of v) if (!onAxisOrig(x)) st.eN[ekey(at(x, q), at(x, q1))] = nAz(q);
+          }
+        }
+        for (const c of centre) {
+          const bid = st.nb++;
+          const row = t => portion === 'quarter' ? [at(t, 0), at(t, 1), at(t, 2)] : angles.map((_, q) => at(t, q));
+          const bv = portion === 'quarter' ? [c.a1].concat(row(c.t1), [c.a2], row(c.t2)) : row(c.t1).concat(row(c.t2));
+          st.blocks[bid] = { id: bid, v: this._orient(bv), g: groupOf(c.id) };
+          out.push(bid);
+          for (const t of [c.t1, c.t2]) {
+            for (let q = 0; q < nSec; q++) st.eN[ekey(at(t, q), at(t, (q + 1) % nA))] = nAz(q);
+            if (portion === 'half') st.eN[ekey(at(t, 0), at(t, 3))] = 2 * nr;
+          }
+        }
+        for (const [x, y, n, law] of attrs) for (let q = 0; q < nA; q++) {
+          const k = ekey(at(x, q), at(y, q));
+          if (at(x, q) === at(y, q)) continue;
+          if (n != null) st.eN[k] = n;
+          if (law) st.eLaw[k] = Object.assign({}, law, { from: at(law.from, q) });
+        }
+        for (const id of ids) delete st.f2[id];
+        if (angles[0] !== 0) { st.eA = {}; st.fA = {}; }
+        this._d = null;
+        this._checkBlocks();
+        return out;
+      });
+    }
+
+    // ---------- destruction ----------
+    // Magix3D destroy(entities, propagate): what uses a destroyed entity is destroyed with it; with propagate
+    // (keepLower = false) the entities of lower dimension that are left unused disappear too, otherwise they stay
+    // as free vertices / edges / 2D faces
+    deleteEntities(sel, keepLower) {
+      const st = this.st, D = this.derive();
+      const vs = new Set(sel.verts || []), es = new Set(sel.edges || []), fs = new Set(sel.faces || []), bs = new Set(sel.blocks || []);
+      if (!vs.size && !es.size && !fs.size && !bs.size) throw new Error('请先选择要删除的实体');
+      for (const v of vs) for (const [k, e] of D.edges) if (e.a === v || e.b === v) es.add(k);
+      for (const k of es) for (const fk of D.edges.get(k).faces) fs.add(fk);
+      const f2del = new Set();
+      for (const fk of fs) { const F = D.faces.get(fk); F.blocks.forEach(b => bs.add(b)); if (F.f2 != null) f2del.add(F.f2); (F.in2 || []).forEach(x => f2del.add(x)); }
+      return this.commit('删除拓扑实体', () => {
+        const keepF = [], keepE = [], keepV = [];
+        for (const b of bs) {
+          const v = st.blocks[b].v;
+          if (keepLower) for (const q of FACES) { const lp = loopOf(q.map(i => v[i])); if (lp.length === 4 && !fs.has(fkey(lp))) keepF.push(lp); }
+          delete st.blocks[b];
+        }
+        for (const id of f2del) {
+          const v = st.f2[id].v;
+          if (keepLower) for (let i = 0; i < 4; i++) { const k = ekey(v[i], v[(i + 1) % 4]); if (!es.has(k)) keepE.push(k); }
+          delete st.f2[id];
+        }
+        for (const k of es) { if (st.fe[k]) delete st.fe[k]; if (keepLower) parseKey(k).forEach(v => { if (!vs.has(v)) keepV.push(v); }); }
+        for (const v of vs) if (st.verts[v]) delete st.verts[v].free;
+        this._d = null;
+        const D2 = this.derive();
+        for (const lp of keepF) if (!D2.faces.has(fkey(lp)) && !Object.values(st.f2).some(f => fkey(f.v) === fkey(lp))) { const id = st.nf++; st.f2[id] = { id, v: lp, g: '' }; }
+        this._d = null;
+        const D3 = this.derive();
+        for (const k of keepE) if (!D3.edges.has(k) && !(st.chain && st.chain[k])) st.fe[k] = 1;
+        for (const v of keepV) st.verts[v].free = 1;
+        return { blocks: bs.size, faces: f2del.size };
+      });
+    }
+
+    isComposite(bid) {
+      const v = this.st.blocks[bid].v, st = this.st;
+      return DIRS.some(prs => prs.some(([i, j]) => st.chain && st.chain[ekey(v[i], v[j])])) || FACES.some(q => st.tile && st.tile[fkey4(q.map(i => v[i]))]);
+    }
+    // after a change of segment counts: restores "opposite sides carry the same count" on entities with composite
+    // edges (Magix3D setNbMeshingEdges with constraint). fixed = edges the user has just set, they are not touched
+    _balance(fixed) {
+      const st = this.st;
+      if (!st.chain || !Object.keys(st.chain).length) return;
+      fixed = new Set(fixed || []);
+      for (let it = 0; it < 200; it++) {
+        this._d = null;
+        const D = this.derive(), groups = [];
+        for (const id in st.blocks) { const v = st.blocks[id].v; for (const prs of DIRS) groups.push(prs.filter(([i, j]) => v[i] !== v[j]).map(([i, j]) => [v[i], v[j]])); }
+        for (const id in st.f2) { const v = st.f2[id].v; groups.push([[v[0], v[1]], [v[3], v[2]]], [[v[0], v[3]], [v[1], v[2]]]); }
+        for (const k in st.tile) for (const v of st.tile[k]) groups.push([[v[0], v[1]], [v[3], v[2]]], [[v[0], v[3]], [v[1], v[2]]]);
+        const bad = groups.find(g => new Set(g.map(([x, y]) => this.N(ekey(x, y)))).size > 1);
+        if (!bad) return;
+        const Ns = bad.map(([x, y]) => this.N(ekey(x, y)));
+        let ti = bad.findIndex(([x, y]) => this.segKeys(x, y).every(k => fixed.has(k)));
+        if (ti < 0) ti = bad.findIndex(([x, y]) => this.segKeys(x, y).some(k => fixed.has(k)));
+        if (ti < 0) ti = Ns.indexOf(Math.max(...Ns));
+        bad.forEach(([x, y], i) => {
+          if (this.N(ekey(x, y)) === Ns[ti]) return;
+          const k = this.segKeys(x, y).reverse().find(q => !fixed.has(q));
+          const nv = k ? this.N(k) + Ns[ti] - this.N(ekey(x, y)) : 0;
+          if (nv < 1) throw new Error('段数约束冲突：边 E' + x + '-' + y + ' 无法调整到 ' + Ns[ti] + ' 段');
+          for (const kk of D.classes.get(D.edges.get(k).cls)) { st.eN[kk] = nv; fixed.add(kk); }
+        });
+      }
+      throw new Error('段数约束无法收敛');
+    }
+
     // ---------- discretisation ----------
     setEdgeN(keys, n) {
       n = Math.max(1, n | 0);
       const D = this.derive();
       return this.commit('设置段数', () => {
-        for (const k of keys) for (const kk of D.classes.get(D.edges.get(k).cls)) this.st.eN[kk] = n;
+        const fixed = [];
+        for (const k of keys) for (const kk of D.classes.get(D.edges.get(k).cls)) { this.st.eN[kk] = n; fixed.push(kk); }
+        this._balance(fixed);
       });
     }
     setDefaultN(n) { return this.commit('默认段数', () => { this.st.defN = Math.max(1, n | 0); }); }
@@ -681,6 +1496,7 @@
           const n = Math.max(1, Math.round(L / ks.length / size));
           for (const k of ks) this.st.eN[k] = n;
         }
+        this._balance();
       });
     }
     // law = {type:'uni'|'geo'|'bigeo'|'hyp'|'beta', r, r2, s1, s2, beta}; origin = vertex the law starts from
@@ -725,9 +1541,7 @@
         }
       });
     }
-    setGroup(bids, name) {
-      return this.commit('设置分组', () => { for (const b of bids) this.st.blocks[b].g = name; });
-    }
+    setGroup(bids, name) { return this.editGroup('set', { blocks: bids }, name); }
 
     // Magix3D joinSurfaces / joinCurves: several geometric entities become one composite entity, and what was
     // associated with a source follows to the composite. Like an import, the geometry change itself is not undoable;
@@ -748,12 +1562,13 @@
       this.geom = BH.emptyGeometry(); this.sources = []; this.joins = [];
       for (const id in this.st.verts) this.st.verts[id].a = null;
       this.st.eA = {}; this.st.fA = {};
+      this._d = null;
       this.undoStack = []; this.redoStack = []; this.mesh = null;
     }
 
     // ---------- session ----------
     toJSON() { return { format: 'blockhex-1', st: this.st, sources: this.sources, joins: this.joins }; }
-    loadState(st) { this.st = st; this._d = null; this.mesh = null; this.undoStack = []; this.redoStack = []; }
+    loadState(st) { this.st = Object.assign(emptyState(), st); this._d = null; this.mesh = null; this.undoStack = []; this.redoStack = []; }
   }
 
   BH.Model = Model;

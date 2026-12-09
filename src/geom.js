@@ -228,8 +228,10 @@
     let s = sphere(pts);
     if (s) {
       const res = pts.map(p => Math.abs(V.dist(p, s.o) - s.r));
-      let radial = true;
-      for (let i = 0; i < pts.length && radial; i++) if (Math.abs(V.dot(V.norm(V.sub(pts[i], s.o)), nrm[i])) < 0.9999) radial = false;
+      // the normals must be radial; near the poles the tessellation normals are less accurate, so some points may be a little off
+      let off = 0, worst = 1;
+      for (let i = 0; i < pts.length; i++) { const d = Math.abs(V.dot(V.norm(V.sub(pts[i], s.o)), nrm[i])); if (!(d >= 0.9999)) off++; if (!(d >= worst)) worst = d; }
+      const radial = off <= 0.1 * pts.length && worst >= 0.99;
       if (radial && Math.max(...res) < 2e-3 * s.r) {
         const lim = Math.max(10 * median(res), tol);
         s = sphere(pts.filter((p, i) => res[i] <= lim)) || s;
@@ -342,6 +344,41 @@
       if (s.partRef[k].fit.type !== 'mesh') return BH.surfProject(s.partRef[k], p);
     }
     return c.p;
+  };
+
+  // intersections of the infinite line p + t*d with the patch of surface s (its triangles); for an
+  // analytic surface each hit is then moved along the line onto the exact surface
+  BH.surfLineHits = function (s, p, d) {
+    d = V.norm(d);
+    const t = s.tri, hits = [], scale = V.dist(s.bbox[0], s.bbox[1]) || 1;
+    for (let o = 0; o < t.length; o += 9) {
+      const a = [t[o], t[o + 1], t[o + 2]], e1 = [t[o + 3] - a[0], t[o + 4] - a[1], t[o + 5] - a[2]], e2 = [t[o + 6] - a[0], t[o + 7] - a[1], t[o + 8] - a[2]];
+      const h = V.cross(d, e2), det = V.dot(e1, h);
+      if (Math.abs(det) < 1e-14 * V.len(e1) * V.len(e2)) continue;
+      const sv = V.sub(p, a), u = V.dot(sv, h) / det, q = V.cross(sv, e1), v = V.dot(d, q) / det;
+      if (u < -1e-9 || v < -1e-9 || u + v > 1 + 1e-9) continue;
+      const tt = V.dot(e2, q) / det;
+      if (!hits.some(x => Math.abs(x - tt) < 1e-6 * scale)) hits.push(tt);
+    }
+    const f = s.fit;
+    return hits.sort((x, y) => x - y).map(tt => {
+      let q = V.add(p, V.mul(d, tt));
+      for (let it = 0; it < 20 && f.type !== 'mesh'; it++) {
+        // signed distance to the analytic surface and its derivative along the line
+        let g, dg;
+        if (f.type === 'plane') { g = V.dot(V.sub(q, f.o), f.n); dg = V.dot(d, f.n); }
+        else {
+          let r = V.sub(q, f.o), dr = d;
+          if (f.type === 'cyl') { r = V.sub(r, V.mul(f.a, V.dot(r, f.a))); dr = V.sub(d, V.mul(f.a, V.dot(d, f.a))); }
+          const l = V.len(r);
+          if (!(l > 0)) break;
+          g = l - f.r; dg = V.dot(r, dr) / l;
+        }
+        if (Math.abs(dg) < 1e-9 || Math.abs(g) < 1e-14 * scale) break;
+        q = V.sub(q, V.mul(d, g / dg));
+      }
+      return q;
+    });
   };
 
   BH.emptyGeometry = function () {

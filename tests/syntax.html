@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"></head>
+<body><pre id="out">RUNNING</pre>
+<script>
+var errs = [];
+window.addEventListener('error', function (e) { errs.push((e.filename || '').split('/').pop() + ':' + e.lineno + ':' + e.colno + ' ' + e.message); });
+</script>
+<script src="../vendor/three.min.js"></script>
+<script src="../src/geom.js"></script>
+<script src="../src/topo.js"></script>
+<script src="../src/mesh.js"></script>
+<script src="../src/script.js"></script>
+<script src="../src/app.js"></script>
+<script>
+document.getElementById('out').textContent = errs.length ? errs.join('\n') : 'NO SYNTAX ERROR';
+</script></body></html>
