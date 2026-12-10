@@ -11,7 +11,7 @@
 //         E+─K+ ╲            │        C- → P → C+ 是外圆弧（外壁），E- → M → E+ 是出口带
 //         │ 上内  ╲           │
 //         M ───── X ──────── P        四个块：上外 [C+ K+ X P]、上内 [K+ E+ M X]、下内 [X M E- K-]、下外 [P X K- C-]
-//         │ 下内  ╱           │
+//         │ 下内  ╱           │        从外壁往里的两条边 C-K、P-X 是另一层：NW 段，贴外壁第一层 H1
 //         E-─K- ╱            │        从内侧壁面往中线（P-X-M）方向的三条边 C-P、K-X、E-M 是同一层：
 //           ╱    下外        ╱         NV 段（NV+1 个节点），贴壁第一层 H1，上下两侧对称
 //          ╱               ╱
@@ -26,7 +26,9 @@ const SIZE = 18;                                                                
 // 内侧壁面（喉部壁面 + 圆唇）的法向分布：NV 段（NV+1 = 25 个节点），第一层 H1，等比。段数和第一层是定死的，
 // 公比由每条边的长度算出来（名义 1.2：0.1 起、24 段、公比 1.2 的总长是 39.2 mm；边比它长公比就大，短就小）
 const NV = 24, H1 = 0.1;
-const NU = 20, NLIP = 4;                                                              // 外圆弧 → 圆唇最外点方向的段数；圆唇下半圈（K-E）的段数
+// 外壁（外圆弧）的法向分布和内侧壁面一样：NW 段（NW+1 = 25 个节点），第一层 H1，等比，公比同样由边长算出来。
+// 这一层是 C-K（沿喉部壁面，从棱线 C 起算）和 P-X（从外壁上的 P 起算）
+const NW = 24, NLIP = 4;                                                              // NLIP：圆唇下半圈（K-E）的段数
 // K-X 这条边从圆唇出发时沿壁面法向直走 DEPTH，再弯向 X（壁面正交）：圆唇是一个半圆，贴壁的网格线要从它上面各点沿法向出去，
 // K-X 如果是直线（斜着朝下指向 X），圆唇上半圈那一段的贴壁层就会翻到壁面里面去
 const DEPTH = 3;
@@ -252,10 +254,12 @@ bh.associate(secFaces(n), capSp, false);
 // ---------- 离散 ----------
 bh.setSize(SIZE);
 for (const i of [0, 1]) bh.setN(e(g(0, 'C', i), g(0, 'P')), NV);
-bh.setN(e(g(0, 'K', 1), g(0, 'C', 1)), NU);
+bh.setN(e(g(0, 'K', 1), g(0, 'C', 1)), NW);
 bh.setN(e(g(0, 'E', 1), g(0, 'K', 1)), NLIP);
 // 贴内侧壁面加密：上下两侧各从壁面一端（C、K、E）起算
 bh.setLaw([0, 1].map(i => e(g(0, 'C', i), g(0, 'P'))), { type: 'geo', s1: H1 }, { parallel: true, from: [0, 1].map(i => g(0, 'C', i)) });
+// 贴外壁加密：从外壁一端（C、P）起算
+bh.setLaw([e(g(0, 'P'), g(0, 'X'))], { type: 'geo', s1: H1 }, { parallel: true, from: g(0, 'P') });
 
 const m = bh.mesh();
 const dev = bh.surfaceDeviation();
@@ -264,16 +268,20 @@ bh.print('边界节点到关联几何面的最大距离 ' + dev.max.toExponentia
 {
   // 各条边实际算出的公比
   const ratio = lg => { let lo = 0.25, hi = 4; for (let it = 0; it < 60; it++) { const r = (lo + hi) / 2; if ((Math.pow(r, NV) - 1) / (r - 1) > lg) hi = r; else lo = r; } return lo; };
-  const rng = {};
-  for (const [k, a, b] of [['C-P（外圆弧）', 'C', 'P'], ['K-X', 'K', 'X'], ['E-M（出口带）', 'E', 'M']]) {
-    let lo = Infinity, hi = 0;
-    for (let j = 0; j <= n; j++) for (const i of [0, 1]) {
-      const L = bh.edgeLength(e(g(j, a, i), g(j, b))), r = ratio(L / H1);
-      lo = Math.min(lo, r); hi = Math.max(hi, r);
+  const range = list => {
+    const rng = {};
+    for (const [k, a, b, one] of list) {
+      let lo = Infinity, hi = 0;
+      for (let j = 0; j <= n; j++) for (const i of one ? [null] : [0, 1]) {
+        const L = bh.edgeLength(one ? e(g(j, a), g(j, b)) : e(g(j, a, i), b === 'K' ? g(j, b, i) : g(j, b))), r = ratio(L / H1);
+        lo = Math.min(lo, r); hi = Math.max(hi, r);
+      }
+      rng[k] = lo.toFixed(3) + ' ~ ' + hi.toFixed(3);
     }
-    rng[k] = lo.toFixed(3) + ' ~ ' + hi.toFixed(3);
-  }
-  bh.print('内侧壁面法向 ' + NV + ' 段（' + (NV + 1) + ' 个节点），第一层 ' + H1 + ' mm，公比：' + Object.keys(rng).map(k => k + ' ' + rng[k]).join('，'));
+    return Object.keys(rng).map(k => k + ' ' + rng[k]).join('，');
+  };
+  bh.print('内侧壁面法向 ' + NV + ' 段（' + (NV + 1) + ' 个节点），第一层 ' + H1 + ' mm，公比：' + range([['C-P（外圆弧）', 'C', 'P'], ['K-X', 'K', 'X'], ['E-M（出口带）', 'E', 'M']]));
+  bh.print('外壁法向 ' + NW + ' 段（' + (NW + 1) + ' 个节点），第一层 ' + H1 + ' mm，公比：' + range([['C-K（喉部壁面）', 'C', 'K'], ['P-X', 'P', 'X', true]]));
 }
 bh.exportBDF('caseoutlet.bdf');
 bh.assert(m.negative === 0, '没有负体积单元');
