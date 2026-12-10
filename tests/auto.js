@@ -620,7 +620,7 @@
     const lap = async ms => { gid('selStepDwell').value = String(ms); const t = performance.now(); const r = await A.runScript(['bh.reset();', 'bh.block([0, 0, 0], [1, 1, 1]);', 'bh.setDefaultN(3);', 'bh.mesh();'].join(String.fromCharCode(10))); return [r, performance.now() - t, +/逐步显示 ([\d.]+) s/.exec(lastLog())[1]]; };
     const l0 = await lap(0), l1 = await lap(100), l2 = await lap(200);
     gid('selStepDwell').value = '0';
-    ok('每步停留 100 / 200 ms：4 步的脚本相应变长，结果不变', l0[0] && l1[0] && l2[0] && l1[2] >= 0.35 && l1[2] < 0.8 && l2[2] >= 0.7 && l2[2] < 1.4 && l0[2] < 0.35 && m.mesh.ne === 27, '逐步显示 ' + [l0, l1, l2].map(l => l[2].toFixed(2)).join(' / ') + ' s');
+    ok('每步停留 100 / 200 ms：4 步的脚本相应变长，结果不变', l0[0] && l1[0] && l2[0] && l1[2] >= 0.35 && l1[2] < 0.8 && l2[2] >= 0.7 && l2[2] < 1.4 && l0[2] < 0.35 && m.mesh.ne === 27, '逐步显示 ' + [l0, l1, l2].map(l => l[2].toFixed(2)).join(' / ') + ' s，' + [l0, l1, l2].map(l => l[0]).join(' ') + '，六面体 ' + (m.mesh && m.mesh.ne) + '，段数 ' + m.st.defN + '，录制 ' + A.api.recorded.length + ' 行');
     mo2.disconnect();
     mo.disconnect(); counting = false;
   };
