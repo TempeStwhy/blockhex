@@ -598,7 +598,7 @@
     bar.classList.toggle('past', viewingPast());
   }
   function playbackGuard() {
-    if (scriptBusy) { log('脚本正在运行，等它结束后再操作', true); return true; }
+    if (scriptBusy) { log((busyWhat || '脚本正在运行') + '，等它结束后再操作', true); return true; }
     if (!viewingPast()) return false;
     log('正在查看第 ' + (play.idx + 1) + ' 步的回放：先点“末步”回到最新状态，或点“从此步继续”', true);
     return true;
@@ -610,19 +610,21 @@
     if (!isFinite(v)) throw new Error((name || id) + ' 输入无效');
     return v;
   }
+  // fn may return a promise: a long operation that runs in slices (api.$mesh …). The interface is locked until it
+  // is done, the view can still be turned; run then returns a promise as well.
   function run(name, fn) {
     if (playbackGuard()) return false;
-    try {
-      const r = fn();
-      refreshAll();
-      log(name + (typeof r === 'string' ? '：' + r : ' 完成'));
-      return true;
-    } catch (e) {
-      refreshAll();
-      log(name + '：' + e.message, true);
-      return false;
-    }
+    const good = r => { refreshAll(); log(name + (typeof r === 'string' ? '：' + r : ' 完成')); return true; };
+    const bad = e => { refreshAll(); log(name + '：' + e.message, true); return false; };
+    let r;
+    try { r = fn(); } catch (e) { return bad(e); }
+    if (!r || typeof r.then !== 'function') return good(r);
+    setBusy(true, '正在' + name);
+    return r.then(v => measureDeviation().then(() => v)).then(v => { setBusy(false); return good(v); }, e => { setBusy(false); return bad(e); });
   }
+  const after = (r, f) => (r && typeof r.then === 'function' ? r.then(f) : f(r));
+  // an export that is written in one go: with a big mesh, say what is going on before it starts
+  const announced = f => (model.mesh && model.mesh.ne > BH.LONG.bdf ? breathe().then(f) : f());
   function geomTarget() {
     const g = sel.filter(s => s.type === 'gp' || s.type === 'gc' || s.type === 'gs');
     if (g.length !== 1) throw new Error('请选择且只选择 1 个几何点 / 线 / 面作为目标（当前 ' + g.length + ' 个）');
@@ -646,7 +648,12 @@
       const ex = window.BH_TEST_STEP || {};
       const u8 = fileCache[name] || (ex[name] ? b64ToBytes(ex[name]) : null);
       if (!u8) throw new Error('找不到几何文件 ' + name + '：浏览器里的脚本不能按路径读盘，请先用“导入几何”选一次这个文件，再运行脚本');
-      await importBytes(name, u8, false, opts.deflection);
+      // the geometry kernel reads the file in one go: say so before it starts
+      const own = !scriptBusy;
+      if (own) setBusy(true, '正在导入几何');
+      longOp = { name: 'importStep', p: { total: 0, note: name } }; showProgress();
+      try { await breathe(); await importBytes(name, u8, false, opts.deflection); }
+      finally { longOp = null; if (own) setBusy(false); else showProgress(); }
     },
     download: (name, text) => download(name, text),
     print(text) { scriptOut.push(text); $('scriptOut').textContent = scriptOut.join('\n'); },
@@ -654,6 +661,8 @@
     geometryChanged() { for (let i = sel.length - 1; i >= 0; i--) if (sel[i].type === 'gs' || sel[i].type === 'gc') sel.splice(i, 1); rebuildGeom(); },
     step(line, name) { pushStep(line, name); if (scriptBusy) live.n++; },
     tick: () => scriptTick(),
+    progress(name, p) { longOp = p ? { name, p } : null; showProgress(); },
+    breathe: () => breathe(),
     changed() { const t = $('scriptRec'); t.value = api.recorded.join('\n'); t.scrollTop = t.scrollHeight; }
   });
 
@@ -844,17 +853,17 @@
     opLawRev: () => run('反向', () => { api.reverseLaw(N('te')); }),
 
     opMesh: () => run('生成网格', () => {
-      const t0 = performance.now(), m = api.mesh(undef(N('tb')));
-      return m.hexa + ' 个六面体 / ' + m.nodes + ' 个节点，最小质量 ' + m.qmin.toFixed(3) + (m.negative ? '，负体积 ' + m.negative + ' 个' : '') + '，用时 ' + ((performance.now() - t0) / 1000).toFixed(2) + ' s';
+      const t0 = performance.now();
+      return after(api.$mesh(undef(N('tb'))), m => m.hexa + ' 个六面体 / ' + m.nodes + ' 个节点，最小质量 ' + m.qmin.toFixed(3) + (m.negative ? '，负体积 ' + m.negative + ' 个' : '') + '，用时 ' + ((performance.now() - t0) / 1000).toFixed(2) + ' s');
     }),
     opMeshClear: () => run('清除网格', () => { api.clearMesh(); }),
-    opSmooth: () => run('光顺', () => { const q0 = model.mesh ? model.mesh.qmin : 0; const m = api.smooth(num('inSmooth', '迭代')); return '最小质量 ' + q0.toFixed(3) + ' → ' + m.qmin.toFixed(3); }),
+    opSmooth: () => run('光顺', () => { const q0 = model.mesh ? model.mesh.qmin : 0; return after(api.$smooth(num('inSmooth', '迭代')), m => '最小质量 ' + q0.toFixed(3) + ' → ' + m.qmin.toFixed(3)); }),
     opQThr: () => { view.qthr = parseFloat($('inQThr').value) || 1; rebuildMesh(); },
 
-    opBDF: () => run('导出 BDF', () => { const r = api.exportBDF('blockhex.bdf', { E: $('inE').value, nu: $('inNu').value, rho: $('inRho').value }); return r.grid + ' GRID / ' + r.chexa + ' CHEXA' + (r.cpenta ? ' / ' + r.cpenta + ' CPENTA' : '') + (r.cpyram ? ' / ' + r.cpyram + ' CPYRAM' : '') + (r.cquad4 ? ' / ' + r.cquad4 + ' CQUAD4' : ''); }),
-    opVTK: () => run('导出 VTK', () => { api.exportVTK('blockhex.vtk'); }),
-    opMSH: () => run('导出 Fluent MSH', () => cfdReport(api.exportMSH('blockhex.msh', { scale: num('inCfdScale', '缩放系数') }))),
-    opCGNS: () => run('导出 CGNS', () => cfdReport(api.exportCGNS('blockhex.cgns', { scale: num('inCfdScale', '缩放系数') }))),
+    opBDF: () => run('导出 BDF', () => after(api.$exportBDF('blockhex.bdf', { E: $('inE').value, nu: $('inNu').value, rho: $('inRho').value }), r => r.grid + ' GRID / ' + r.chexa + ' CHEXA' + (r.cpenta ? ' / ' + r.cpenta + ' CPENTA' : '') + (r.cpyram ? ' / ' + r.cpyram + ' CPYRAM' : '') + (r.cquad4 ? ' / ' + r.cquad4 + ' CQUAD4' : ''))),
+    opVTK: () => run('导出 VTK', () => announced(() => { api.exportVTK('blockhex.vtk'); })),
+    opMSH: () => run('导出 Fluent MSH', () => { const scale = num('inCfdScale', '缩放系数'); return announced(() => cfdReport(api.exportMSH('blockhex.msh', { scale }))); }),
+    opCGNS: () => run('导出 CGNS', () => { const scale = num('inCfdScale', '缩放系数'); return announced(() => cfdReport(api.exportCGNS('blockhex.cgns', { scale }))); }),
     opSave: () => saveSession(), opOpen: () => $('fileSession').click(),
     opImport: () => $('fileStep').click(),
     opJoinGeom: () => run('合并几何', () => {
@@ -887,28 +896,57 @@
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
 
-  // ------------------------------------------------------------------ scripts
+  // ------------------------------------------------------------------ scripts and long operations
   // While a script runs the view follows it: after each command the script API calls host.tick (see BH.steppable in
   // script.js). The tick draws the model as it is now, marks what the command changed the way the step playback does,
   // shows which step is running and waits until the browser has painted. Everything that could change the model under
   // the running script is locked meanwhile; turning, panning and zooming the view stay available.
-  let scriptBusy = false;
+  // A long operation (a big mesh, its export …) runs in slices, from a script or from a button: between two slices
+  // the script API calls host.progress and host.breathe, so the status bar shows how far it is and the page keeps
+  // drawing and reacting. What cannot be sliced (reading a STEP file in the geometry kernel, commands inside a
+  // callback of a script) is announced before it starts; the moving bar of the status line is animated by the
+  // compositor, which keeps it going while the script thread is busy.
+  let scriptBusy = false, busyWhat = '', inScript = false, longOp = null;
   const live = { n: 0, mesh: null, spent: 0 };   // commands done in this run, the mesh on screen, time spent drawing
-  // resolves after the next paint
+  // resolves in the next frame (what is on the page now is painted in that frame or the one before), or after 50 ms
+  // when no frame comes (a window that is not being drawn)
   const nextPaint = () => new Promise(res => {
-    const t = setTimeout(res, 200);
-    requestAnimationFrame(() => setTimeout(() => { clearTimeout(t); res(); }, 0));
+    const t = setTimeout(res, 50);
+    requestAnimationFrame(() => { clearTimeout(t); res(); });
   });
-  function setBusy(on) {
-    scriptBusy = on;
+  // lets the page draw and handle input. A hidden page gets no frames and its timers are slowed down: only give way.
+  const giveWay = new MessageChannel(), waiting = [];
+  giveWay.port1.onmessage = () => { const f = waiting.shift(); if (f) f(); };
+  const breathe = () => (document.hidden ? new Promise(res => { waiting.push(res); giveWay.port2.postMessage(0); }) : nextPaint());
+  function setBusy(on, what) {
+    scriptBusy = on; busyWhat = on ? what || '' : '';
+    if (!on) { longOp = null; inScript = false; }
     document.body.classList.toggle('busy', on);
     document.querySelectorAll('#titlebar button, #ribbon, #tree, #selList, #taskPanel, #filters, #playbar').forEach(el => { el.inert = on; });
+    if (on) showProgress(); else { $('stProg').hidden = true; if ($('status').className === 'busy') { $('status').className = ''; $('status').textContent = ''; } }
   }
+  const LONGNAME = { surfaceDeviation: '计算网格到几何面的距离', importStep: '导入几何' };
   function showProgress() {
-    const s = play.steps[play.steps.length - 1], st = $('status');
+    if (!scriptBusy) return;
+    const s = play.steps[play.steps.length - 1], st = $('status'), bar = $('stProg');
+    let t = inScript ? '正在执行第 ' + (live.n + 1) + ' 步…' + (live.n && s ? '　已完成第 ' + live.n + ' 步：' + (STEPNAME[s.name] || s.name) : '') : busyWhat + '…';
+    bar.hidden = !(longOp && longOp.p.total > 0);
+    if (longOp) {
+      const p = longOp.p, what = LONGNAME[longOp.name] || STEPNAME[longOp.name] || longOp.name, isCmd = longOp.name in STEPNAME;
+      const pct = p.total > 0 ? Math.min(100, Math.floor(100 * p.done / p.total)) : 0;
+      const detail = p.total > 0 ? '　' + (p.unit ? p.unit + ' ' + Math.floor(p.done) + ' / ' + p.total + '　' : '') + pct + '%' : (p.note ? '　' + p.note : '');
+      if (inScript) t = (isCmd ? '正在执行第 ' + (live.n + 1) + ' 步：' : '已完成 ' + live.n + ' 步，') + what + detail;
+      else t = '正在' + what + detail;
+      bar.firstChild.style.width = pct + '%';
+    }
     st.className = 'busy';
-    st.textContent = '正在执行第 ' + (live.n + 1) + ' 步…' + (live.n && s ? '　已完成第 ' + live.n + ' 步：' + (STEPNAME[s.name] || s.name) : '');
+    st.textContent = t;
     $('stCounts').textContent = counts();
+  }
+  // the distance of a big mesh to the geometry is measured in slices before the quality panel asks for it
+  async function measureDeviation() {
+    if (!model.mesh) return;
+    try { await api.$surfaceDeviation(); } catch (e) { /* the panel reports it */ }
   }
   async function scriptTick() {
     if (document.hidden) return;   // nobody sees the page and it gets no frames: do not spend time drawing
@@ -930,13 +968,14 @@
     if (viewingPast()) showStep(play.steps.length - 1);
     play.active = false; play.diff = null;
     scriptOut.length = 0; $('scriptOut').textContent = '';
-    setBusy(true);
     live.n = 0; live.mesh = model.mesh; live.spent = 0;
+    setBusy(true, '脚本正在运行'); inScript = true; showProgress();
     const t0 = performance.now(), sec = ms => (ms / 1000).toFixed(2) + ' s';
     let ok = true;
     try {
       showProgress(); if (!document.hidden) await nextPaint();
       await api.run(code, { stepping: true });
+      await measureDeviation();
       play.active = false; play.diff = null;
       refreshAll(); setView('fit');
       log('脚本运行完成，用时 ' + sec(performance.now() - t0) + '（共 ' + live.n + ' 步，其中逐步显示 ' + sec(live.spent) + '）');

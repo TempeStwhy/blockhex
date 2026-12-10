@@ -167,6 +167,13 @@ select { height: 22px; padding: 0 2px; border: 1px solid #aab5c8; background: #f
 #status { overflow: hidden; text-overflow: ellipsis; }
 #status.err { color: #c92a2a; }
 #status.busy { color: #1c5fc4; font-weight: 600; }
+/* busy: a bar that keeps moving (transform animation, run by the compositor) and the progress of a long operation */
+#stBusy { display: none; position: relative; flex: none; width: 54px; height: 5px; border-radius: 3px; background: #c7d2e6; overflow: hidden; }
+body.busy #stBusy { display: block; }
+#stBusy::after { content: ""; position: absolute; left: 0; top: 0; width: 40%; height: 100%; border-radius: 3px; background: #3d74d9; will-change: transform; animation: stbusy 1.1s linear infinite; }
+@keyframes stbusy { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+#stProg { flex: none; width: 150px; height: 9px; border: 1px solid #9fb0cc; border-radius: 2px; background: #fff; overflow: hidden; }
+#stProg i { display: block; height: 100%; width: 0; background: #3d74d9; }
 body.busy { cursor: progress; }
 body.busy #titlebar button, body.busy #ribbon, body.busy #tree, body.busy #filters, body.busy #taskPanel .fbody, body.busy #playbar .pbrow:first-child { opacity: .6; }
 #stCounts { color: #4d5b73; }
@@ -670,7 +677,7 @@ body.busy #titlebar button, body.busy #ribbon, body.busy #tree, body.busy #filte
       <div id="drop">松开以导入几何文件</div>
     </div>
   </div>
-  <footer id="statusbar"><span id="status"></span><span class="grow"></span><span id="stCounts"></span></footer>
+  <footer id="statusbar"><span id="stBusy"></span><span id="status"></span><span id="stProg" hidden><i></i></span><span class="grow"></span><span id="stCounts"></span></footer>
 </div>
 <div id="help" hidden>
   <div class="box">
@@ -1473,6 +1480,18 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
       const entry = { st: JSON.stringify(this.st), mesh: this.mesh };
       try {
         const r = fn();
+        if (this.mesh !== entry.mesh) { this.undoStack.push(entry); this.redoStack.length = 0; }
+        return r;
+      } catch (e) {
+        this.mesh = entry.mesh;
+        throw e;
+      }
+    }
+    // the same for an operation written as a generator (BH.drain or the slicing runner of the script API runs it)
+    *commitMeshSteps(gen) {
+      const entry = { st: JSON.stringify(this.st), mesh: this.mesh };
+      try {
+        const r = yield* gen;
         if (this.mesh !== entry.mesh) { this.undoStack.push(entry); this.redoStack.length = 0; }
         return r;
       } catch (e) {
@@ -3316,6 +3335,15 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
   'use strict';
   const BH = G.BH, V = BH.V, ekey = BH.ekey, fkey = BH.fkey, parseKey = BH.parseKey;
 
+  // Long operations are written as generators ("...Steps"): they yield { done, total, unit } from time to time and
+  // return their result. The first yield also says whether the job is big enough to be worth showing ({ big }).
+  // BH.drain runs one to its end at once; the script API can instead run it in slices and let the page draw in
+  // between (drive in script.js), so that a big mesh does not freeze the interface.
+  BH.drain = gen => { let s; while (!(s = gen.next()).done); return s.value; };
+  // above these sizes an operation is run in slices: cells to mesh, nodes x iterations to smooth, elements to
+  // write, nodes to project on a free-form surface
+  BH.LONG = { mesh: 20000, smooth: 400000, bdf: 50000, dev: 3000 };
+
   // node parameters t[0..n] in [0,1], measured from the law origin
   BH.lawParams = function (law, n, L) {
     const t = new Array(n + 1);
@@ -3453,7 +3481,7 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     return mn === Infinity ? 0 : mn;
   }
 
-  BH.generateMesh = function (model, opts) {
+  BH.generateMeshSteps = function* (model, opts) {
     opts = opts || {};
     const st = model.st, D = model.derive();
     const X = [];
@@ -3574,6 +3602,9 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     const only = opts.blocks && opts.blocks.length;
     const bids = (only ? opts.blocks : Object.keys(st.blocks).map(Number)).slice().sort((a, b) => a - b);
     const hex = [], hexBlock = [], blockInfo = {};
+    let cells = 0, nb = 0;
+    for (const bid of bids) { const n = model.blockN(bid), r = st.blocks[bid].r || [1, 1, 1]; cells += n[0] * n[1] * n[2] / (r[0] * r[1] * r[2]); }
+    yield { done: 0, total: bids.length, unit: '块', big: cells > BH.LONG.mesh };
     for (const bid of bids) {
       const v = st.blocks[bid].v, [fI, fJ, fK] = model.blockN(bid);
       // Magix3D unrefine: the block only takes every r-th node of its faces along a direction (semi-conformal mesh)
@@ -3602,6 +3633,7 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
       }
       if (vol < 0) for (let e = first; e < hex.length / 8; e++) for (let q = 0; q < 4; q++) { const t = hex[8 * e + q]; hex[8 * e + q] = hex[8 * e + 4 + q]; hex[8 * e + 4 + q] = t; }
       blockInfo[bid] = { nI, nJ, nK, first, count: nI * nJ * nK };
+      yield { done: ++nb, total: bids.length, unit: '块' };
     }
     // 2D faces that belong to no block are meshed with quadrangles
     const quad = [], quadFace = [];
@@ -3620,6 +3652,7 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     model.mesh = mesh;
     return mesh;
   };
+  BH.generateMesh = (model, opts) => BH.drain(BH.generateMeshSteps(model, opts));
 
   // an element of a degenerate block has repeated nodes: prism (6 nodes) or pyramid (5 nodes).
   // returns {type:'hex'|'penta'|'pyr', n:[node ids]} in Nastran order, or null for an unsupported shape
@@ -3667,7 +3700,7 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
 
   // Laplacian smoothing: block-interior nodes move freely, interior nodes of boundary faces are
   // re-projected on the associated surface, vertices and edge nodes stay fixed
-  BH.smoothMesh = function (model, iters) {
+  BH.smoothMeshSteps = function* (model, iters) {
     const mesh = model.mesh;
     if (!mesh) throw new Error('请先生成网格');
     const nn = mesh.nn, X = mesh.X, kind = new Int8Array(nn), surf = new Int32Array(nn).fill(-1);
@@ -3690,8 +3723,10 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
       if (kind[x] === 0) adj[x].add(y);
       if (kind[y] === 0) adj[y].add(x);
     }
+    yield { done: 0, total: iters, unit: '轮', big: nn * iters > BH.LONG.smooth };
     for (let it = 0; it < iters; it++) {
       for (let n = 0; n < nn; n++) {
+        if (n % 5000 === 4999) yield { done: it + n / nn, total: iters, unit: '轮' };
         if (kind[n] === 2) continue;
         const nb = kind[n] === 1 ? adjFace.get(n) : adj[n];
         let s = [0, 0, 0], c = 0;
@@ -3713,6 +3748,7 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     }
     return BH.updateQuality(mesh);
   };
+  BH.smoothMesh = (model, iters) => BH.drain(BH.smoothMeshSteps(model, iters));
 
   // quads on the outside of the mesh (or of a subset of elements), for display
   BH.meshSkin = function (mesh, keep) {
@@ -3739,7 +3775,7 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
   }
   const f8 = v => String(v).padStart(8);
 
-  BH.exportBDF = function (model, opts) {
+  BH.exportBDFSteps = function* (model, opts) {
     const mesh = model.mesh;
     if (!mesh) throw new Error('请先生成网格');
     opts = opts || {};
@@ -3759,8 +3795,10 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
       // free number of fields: 8 per line after the name, continuation lines start with '+'
       for (let i = 0; i < vals.length; i += 8) L.push((i ? '+       ' : name.padEnd(8)) + vals.slice(i, i + 8).map(f8).join('') + (i + 8 < vals.length ? '+' : ''));
     };
-    const els = [], cnt = { hex: 0, penta: 0, pyr: 0 };
+    const els = [], cnt = { hex: 0, penta: 0, pyr: 0 }, total = 2 * mesh.ne + mesh.nn;
+    yield { done: 0, total, big: mesh.ne > BH.LONG.bdf };
     for (let e = 0; e < mesh.ne; e++) {
+      if (e % 10000 === 9999) yield { done: e, total };
       const sh = BH.elemShape(mesh, e);
       if (!sh) throw new Error('第 ' + (e + 1) + ' 个单元退化成了不支持的形状，无法导出');
       els.push(sh); cnt[sh.type]++;
@@ -3776,16 +3814,18 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     });
     L.push('MAT1    ' + f8(1) + f8(opts.E || '2.1+5') + f8('') + f8(opts.nu || '0.3') + f8(opts.rho || '7.85-9'));
     for (let n = 0; n < mesh.nn; n++) {
+      if (n % 10000 === 9999) yield { done: mesh.ne + n, total };
       L.push('GRID*   ' + String(n + 1).padStart(16) + ''.padStart(16) + f16(mesh.X[3 * n]) + f16(mesh.X[3 * n + 1]) + '*');
       L.push('*       ' + f16(mesh.X[3 * n + 2]));
     }
-    els.forEach((sh, e) => {
-      const pid = pidOf[mesh.hexBlock[e]], ids = sh.n.map(n => n + 1);
+    for (let e = 0; e < els.length; e++) {
+      if (e % 10000 === 9999) yield { done: mesh.ne + mesh.nn + e, total };
+      const sh = els[e], pid = pidOf[mesh.hexBlock[e]], ids = sh.n.map(n => n + 1);
       if (sh.type === 'hex') {
         L.push('CHEXA   ' + f8(e + 1) + f8(pid) + ids.slice(0, 6).map(f8).join('') + '+');
         L.push('+       ' + f8(ids[6]) + f8(ids[7]));
       } else card(sh.type === 'penta' ? 'CPENTA' : 'CPYRAM', [e + 1, pid].concat(ids));
-    });
+    }
     for (let i = 0; i < (mesh.nq || 0); i++) card('CQUAD4', [mesh.ne + i + 1, shellOf[mesh.quadFace[i]]].concat(Array.from(mesh.quad.subarray(4 * i, 4 * i + 4)).map(n => n + 1)));
     // groups of vertices / edges / faces: node sets, and the extra groups of the blocks as element sets
     let sid = 0;
@@ -3809,6 +3849,7 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     L.push('ENDDATA');
     return L.join('\n') + '\n';
   };
+  BH.exportBDF = (model, opts) => BH.drain(BH.exportBDFSteps(model, opts));
 
   BH.exportVTK = function (model) {
     const mesh = model.mesh;
@@ -4146,6 +4187,8 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
   // Calls inside ordinary callbacks (forEach, map, a plain function) cannot wait and stay as they are: they run as
   // before and become visible at the next call that can wait. No line break is added, so the line numbers of error
   // messages still match the script. Text that cannot be scanned safely is returned unchanged.
+  // A long operation (mesh, smooth, exportBDF, surfaceDeviation) is called there in its slicing form bh.$name, which
+  // lets the page draw and react while it runs (see drive in createScriptAPI).
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
   const compiles = src => { try { new AsyncFunction('bh', 'V', src); return true; } catch (e) { return false; } };
   // keywords after which a "/" starts a regular expression, not a division
@@ -4153,7 +4196,7 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
   // [start, end) of every bh.<name>(…) call in the code of a script (not in strings, templates, comments, regular
   // expressions); null when a literal is not closed or the brackets do not match
   function commandCalls(code, names) {
-    const calls = [], stack = [], n = code.length, site = /bh\s*\.\s*([A-Za-z_$][\w$]*)\s*\(/y;
+    const calls = [], stack = [], n = code.length, site = /(bh\s*\.\s*)([A-Za-z_$][\w$]*)\s*\(/y;
     let i = 0, value = false, last = -1;   // value: the previous token ends an expression; last: index of its last character
     const template = () => {   // from inside a template literal to its end or to the code of the next ${
       for (; i < n; i++) {
@@ -4188,8 +4231,8 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
         const member = last >= 0 && code[last] === '.' && code.slice(last - 2, last + 1) !== '...';
         site.lastIndex = i;
         const m = /[0-9]/.test(c) || member ? null : site.exec(code);
-        if (m && names.has(m[1])) {
-          i += m[0].length; stack.push({ c: '(', call: calls.length }); calls.push([at, -1]); value = false;
+        if (m && names.has(m[2])) {
+          i += m[0].length; stack.push({ c: '(', call: calls.length }); calls.push([at, -1, at + m[1].length, m[2]]); value = false;
         } else {
           const word = (/[0-9]/.test(c) ? /[\w$.]+/y : /[\w$\u0080-\uffff]+/y);
           word.lastIndex = i; const w = word.exec(code)[0];
@@ -4212,35 +4255,72 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     }
     return stack.length ? null : calls;
   }
-  function withYields(code, calls) {
+  // names: the commands; slow: the long operations (commands or queries), which are called in their slicing form
+  //     bh.mesh(…)              →   bh._keep(await bh.$mesh(…), await bh._yield())
+  //     bh.surfaceDeviation()   →   bh._keep(await bh.$surfaceDeviation())
+  function withYields(code, calls, names, slow) {
     const ins = [];
-    for (const [s, e] of calls) ins.push([s, 'bh._keep('], [e, ', await bh._yield())']);
+    for (const [s, e, ns, name] of calls) {
+      const sl = slow.has(name);
+      ins.push([s, sl ? 'bh._keep(await ' : 'bh._keep('], [e, names.has(name) ? ', await bh._yield())' : ')']);
+      if (sl) ins.push([ns, '$']);
+    }
     ins.sort((a, b) => b[0] - a[0]);
     for (const [p, t] of ins) code = code.slice(0, p) + t + code.slice(p);
     return code;
   }
-  BH.steppable = function (code, names) {
-    const calls = commandCalls(code, names instanceof Set ? names : new Set(names));
+  BH.steppable = function (code, names, slow) {
+    names = names instanceof Set ? names : new Set(names);
+    slow = slow instanceof Set ? slow : new Set(slow || []);
+    const calls = commandCalls(code, new Set([...names, ...slow]));
     if (!calls || !calls.length || !compiles(code)) return code;
-    const all = withYields(code, calls);
+    const all = withYields(code, calls, names, slow);
     if (compiles(all)) return all;
     // some calls sit where an await is not allowed: keep the others
-    const some = withYields(code, calls.filter(c => compiles(withYields(code, [c]))));
+    const some = withYields(code, calls.filter(c => compiles(withYields(code, [c], names, slow))), names, slow);
     return compiles(some) ? some : code;
   };
 
-  // host: { loadGeometry(name, opts) async, download(name, text), print(text), reset(), changed(), step(line, name), tick() async }
+  // host: { loadGeometry(name, opts) async, download(name, text), print(text), reset(), changed(), step(line, name), tick() async,
+  //         progress(name, {done, total, unit} | null), breathe() async }
   BH.createScriptAPI = function (model, host) {
     host = host || {};
     const rec = [], bh = { recorded: rec };
     let depth = 0;
     let stepping = false, undrawn = false;   // a script is running with stepping on; a command finished that the host has not drawn yet
     const waitable = new Set();              // the synchronous commands, see BH.steppable
+    const slow = new Set();                  // the long operations: bh.$name runs them in slices, see drive
+    // Runs a long operation (a generator, see BH.drain in mesh.js). A small job, or a host that cannot draw, gets it
+    // done at once and the result is returned as usual. A big job is run in slices of SLICE ms: between two slices
+    // the host shows how far it is (host.progress) and lets the page draw and react (host.breathe); the result
+    // then comes as a promise.
+    const SLICE = 40;
+    function drive(name, gen) {
+      let s = gen.next();
+      if (s.done) return s.value;
+      if (!s.value.big || !host.breathe) return BH.drain(gen);
+      return (async () => {
+        let t = -Infinity;
+        try {
+          for (;;) {
+            if (performance.now() - t > SLICE) {
+              if (host.progress) host.progress(name, s.value);
+              await host.breathe();
+              t = performance.now();
+            }
+            s = gen.next();
+            if (s.done) return s.value;
+          }
+        } finally { if (host.progress) host.progress(name, null); }
+      })();
+    }
     const fmtArg = a => a === undefined ? 'undefined' : JSON.stringify(a);
     function push(line) { rec.push(line); if (host.changed) host.changed(); }
-    function def(name, fn, isAsync) {
+    // steps: the command as a generator (a long operation); bh.name runs it at once, bh.$name in slices
+    function def(name, fn, isAsync, steps) {
+      if (steps) fn = (...args) => BH.drain(steps(...args));
       if (!isAsync) waitable.add(name);
-      bh[name] = function (...args) {
+      const command = call => function (...args) {
         const done = v => {
           if (depth === 0) {
             const a = args.slice();
@@ -4255,14 +4335,16 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
         };
         depth++;
         let r;
-        try { r = fn(...args); } finally { depth--; }
+        try { r = call(args); } finally { depth--; }
         // an asynchronous command can wait for the host by itself
         return r && typeof r.then === 'function' ? r.then(done).then(v => { const t = bh._yield(); return t ? t.then(() => v) : v; }) : done(r);
       };
+      bh[name] = command(args => fn(...args));
+      if (steps) { slow.add(name); bh['$' + name] = command(args => drive(name, steps(...args))); }
     }
     bh._keep = v => v;
     bh._yield = () => { if (stepping && undrawn && host.tick) { undrawn = false; return host.tick(); } };
-    bh.steppable = code => BH.steppable(code, waitable);
+    bh.steppable = code => BH.steppable(code, waitable, slow);
     bh.note = text => push('// ' + text);
     bh.setRecorded = lines => { rec.length = 0; lines.forEach(l => rec.push(l)); if (host.changed) host.changed(); };
     bh.clearRecorded = () => { rec.length = 0; if (host.changed) host.changed(); };
@@ -4449,14 +4531,25 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     // largest distance between boundary mesh nodes and the surface their block face is associated with.
     // exact: every one of those surfaces was measured as the original geometry (analytic form or B-Rep);
     // false when a free-form surface could only be measured on its tessellation (no geometry kernel)
-    bh.surfaceDeviation = () => {
+    // The result is kept with the mesh it was measured on (projecting on free-form surfaces is slow), until the
+    // node positions change.
+    const devKept = new WeakMap();
+    function* deviationSteps() {
       const mesh = model.mesh;
       if (!mesh) throw new Error('请先生成网格');
-      let dev = 0, n = 0, exact = true;
+      let sig = 0;
+      for (let i = 0; i < mesh.X.length; i++) sig += mesh.X[i] * ((i % 7) + 1);
+      const kept = devKept.get(mesh);
+      if (kept && kept.sig === sig) return kept.res;
+      const analytic = s => s.fit.type === 'plane' || s.fit.type === 'cyl' || s.fit.type === 'sphere';
+      let dev = 0, n = 0, exact = true, total = 0, hard = 0;
+      for (const g of mesh.fgrid.values()) if (g.surf != null) { total += g.ids.length; if (!analytic(model.geom.surfaces[g.surf])) hard += g.ids.length; }
+      yield { done: 0, total, unit: '节点', big: hard > BH.LONG.dev };
       for (const g of mesh.fgrid.values()) {
         if (g.surf == null) continue;
         const s = model.geom.surfaces[g.surf], f = s.fit;
         if (!surfInfo(s).exact) exact = false;
+        yield { done: n, total, unit: '节点' };
         for (const id of g.ids) {
           const p = [mesh.X[3 * id], mesh.X[3 * id + 1], mesh.X[3 * id + 2]];
           let d;
@@ -4468,8 +4561,13 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
           n++;
         }
       }
-      return { max: dev, nodes: n, exact };
-    };
+      const res = { max: dev, nodes: n, exact };
+      devKept.set(mesh, { sig, res });
+      return Object.assign({}, res);
+    }
+    bh.surfaceDeviation = () => Object.assign({}, BH.drain(deviationSteps()));
+    slow.add('surfaceDeviation');
+    bh.$surfaceDeviation = () => drive('surfaceDeviation', deviationSteps());
     bh.print = (...a) => { const t = a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' '); if (host.print) host.print(t); return t; };
     bh.assert = (cond, msg) => { if (!cond) throw new Error('检查未通过：' + (msg || '')); bh.print('通过：' + (msg || '')); };
     bh.help = () => BH.SCRIPT_HELP;
@@ -4694,15 +4792,17 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     });
     def('reverseLaw', es => { model.reverseLaw(list(es).map(eKey)); });
 
-    def('mesh', blocks => model.commitMesh(() => statsOf(BH.generateMesh(model, { blocks: list(blocks).map(bId) }))));
-    def('smooth', iters => model.commitMesh(() => {
+    def('mesh', null, false, blocks => model.commitMeshSteps((function* () {
+      return statsOf(yield* BH.generateMeshSteps(model, { blocks: list(blocks).map(bId) }));
+    })()));
+    def('smooth', null, false, iters => model.commitMeshSteps((function* () {
       // smooth a copy so that the snapshot of the previous step keeps its own node positions
       if (model.mesh) model.mesh = Object.assign({}, model.mesh, { X: model.mesh.X.slice() });
-      return statsOf(BH.smoothMesh(model, Math.max(1, iters | 0)));
-    }));
+      return statsOf(yield* BH.smoothMeshSteps(model, Math.max(1, iters | 0)));
+    })()));
     def('clearMesh', () => { model.commitMesh(() => { model.mesh = null; }); });
-    def('exportBDF', (name, mat) => {
-      const text = BH.exportBDF(model, mat || {});
+    def('exportBDF', null, false, function* (name, mat) {
+      const text = yield* BH.exportBDFSteps(model, mat || {});
       if (host.download) host.download(name || 'blockhex.bdf', text);
       const count = re => (text.match(re) || []).length;
       return { grid: model.mesh.nn, chexa: count(/^CHEXA/gm), cpenta: count(/^CPENTA/gm), cpyram: count(/^CPYRAM/gm), cquad4: count(/^CQUAD4/gm), bytes: text.length };
@@ -5339,7 +5439,7 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     bar.classList.toggle('past', viewingPast());
   }
   function playbackGuard() {
-    if (scriptBusy) { log('脚本正在运行，等它结束后再操作', true); return true; }
+    if (scriptBusy) { log((busyWhat || '脚本正在运行') + '，等它结束后再操作', true); return true; }
     if (!viewingPast()) return false;
     log('正在查看第 ' + (play.idx + 1) + ' 步的回放：先点“末步”回到最新状态，或点“从此步继续”', true);
     return true;
@@ -5351,19 +5451,21 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     if (!isFinite(v)) throw new Error((name || id) + ' 输入无效');
     return v;
   }
+  // fn may return a promise: a long operation that runs in slices (api.$mesh …). The interface is locked until it
+  // is done, the view can still be turned; run then returns a promise as well.
   function run(name, fn) {
     if (playbackGuard()) return false;
-    try {
-      const r = fn();
-      refreshAll();
-      log(name + (typeof r === 'string' ? '：' + r : ' 完成'));
-      return true;
-    } catch (e) {
-      refreshAll();
-      log(name + '：' + e.message, true);
-      return false;
-    }
+    const good = r => { refreshAll(); log(name + (typeof r === 'string' ? '：' + r : ' 完成')); return true; };
+    const bad = e => { refreshAll(); log(name + '：' + e.message, true); return false; };
+    let r;
+    try { r = fn(); } catch (e) { return bad(e); }
+    if (!r || typeof r.then !== 'function') return good(r);
+    setBusy(true, '正在' + name);
+    return r.then(v => measureDeviation().then(() => v)).then(v => { setBusy(false); return good(v); }, e => { setBusy(false); return bad(e); });
   }
+  const after = (r, f) => (r && typeof r.then === 'function' ? r.then(f) : f(r));
+  // an export that is written in one go: with a big mesh, say what is going on before it starts
+  const announced = f => (model.mesh && model.mesh.ne > BH.LONG.bdf ? breathe().then(f) : f());
   function geomTarget() {
     const g = sel.filter(s => s.type === 'gp' || s.type === 'gc' || s.type === 'gs');
     if (g.length !== 1) throw new Error('请选择且只选择 1 个几何点 / 线 / 面作为目标（当前 ' + g.length + ' 个）');
@@ -5387,7 +5489,12 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
       const ex = window.BH_TEST_STEP || {};
       const u8 = fileCache[name] || (ex[name] ? b64ToBytes(ex[name]) : null);
       if (!u8) throw new Error('找不到几何文件 ' + name + '：浏览器里的脚本不能按路径读盘，请先用“导入几何”选一次这个文件，再运行脚本');
-      await importBytes(name, u8, false, opts.deflection);
+      // the geometry kernel reads the file in one go: say so before it starts
+      const own = !scriptBusy;
+      if (own) setBusy(true, '正在导入几何');
+      longOp = { name: 'importStep', p: { total: 0, note: name } }; showProgress();
+      try { await breathe(); await importBytes(name, u8, false, opts.deflection); }
+      finally { longOp = null; if (own) setBusy(false); else showProgress(); }
     },
     download: (name, text) => download(name, text),
     print(text) { scriptOut.push(text); $('scriptOut').textContent = scriptOut.join('\n'); },
@@ -5395,6 +5502,8 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     geometryChanged() { for (let i = sel.length - 1; i >= 0; i--) if (sel[i].type === 'gs' || sel[i].type === 'gc') sel.splice(i, 1); rebuildGeom(); },
     step(line, name) { pushStep(line, name); if (scriptBusy) live.n++; },
     tick: () => scriptTick(),
+    progress(name, p) { longOp = p ? { name, p } : null; showProgress(); },
+    breathe: () => breathe(),
     changed() { const t = $('scriptRec'); t.value = api.recorded.join('\n'); t.scrollTop = t.scrollHeight; }
   });
 
@@ -5585,17 +5694,17 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     opLawRev: () => run('反向', () => { api.reverseLaw(N('te')); }),
 
     opMesh: () => run('生成网格', () => {
-      const t0 = performance.now(), m = api.mesh(undef(N('tb')));
-      return m.hexa + ' 个六面体 / ' + m.nodes + ' 个节点，最小质量 ' + m.qmin.toFixed(3) + (m.negative ? '，负体积 ' + m.negative + ' 个' : '') + '，用时 ' + ((performance.now() - t0) / 1000).toFixed(2) + ' s';
+      const t0 = performance.now();
+      return after(api.$mesh(undef(N('tb'))), m => m.hexa + ' 个六面体 / ' + m.nodes + ' 个节点，最小质量 ' + m.qmin.toFixed(3) + (m.negative ? '，负体积 ' + m.negative + ' 个' : '') + '，用时 ' + ((performance.now() - t0) / 1000).toFixed(2) + ' s');
     }),
     opMeshClear: () => run('清除网格', () => { api.clearMesh(); }),
-    opSmooth: () => run('光顺', () => { const q0 = model.mesh ? model.mesh.qmin : 0; const m = api.smooth(num('inSmooth', '迭代')); return '最小质量 ' + q0.toFixed(3) + ' → ' + m.qmin.toFixed(3); }),
+    opSmooth: () => run('光顺', () => { const q0 = model.mesh ? model.mesh.qmin : 0; return after(api.$smooth(num('inSmooth', '迭代')), m => '最小质量 ' + q0.toFixed(3) + ' → ' + m.qmin.toFixed(3)); }),
     opQThr: () => { view.qthr = parseFloat($('inQThr').value) || 1; rebuildMesh(); },
 
-    opBDF: () => run('导出 BDF', () => { const r = api.exportBDF('blockhex.bdf', { E: $('inE').value, nu: $('inNu').value, rho: $('inRho').value }); return r.grid + ' GRID / ' + r.chexa + ' CHEXA' + (r.cpenta ? ' / ' + r.cpenta + ' CPENTA' : '') + (r.cpyram ? ' / ' + r.cpyram + ' CPYRAM' : '') + (r.cquad4 ? ' / ' + r.cquad4 + ' CQUAD4' : ''); }),
-    opVTK: () => run('导出 VTK', () => { api.exportVTK('blockhex.vtk'); }),
-    opMSH: () => run('导出 Fluent MSH', () => cfdReport(api.exportMSH('blockhex.msh', { scale: num('inCfdScale', '缩放系数') }))),
-    opCGNS: () => run('导出 CGNS', () => cfdReport(api.exportCGNS('blockhex.cgns', { scale: num('inCfdScale', '缩放系数') }))),
+    opBDF: () => run('导出 BDF', () => after(api.$exportBDF('blockhex.bdf', { E: $('inE').value, nu: $('inNu').value, rho: $('inRho').value }), r => r.grid + ' GRID / ' + r.chexa + ' CHEXA' + (r.cpenta ? ' / ' + r.cpenta + ' CPENTA' : '') + (r.cpyram ? ' / ' + r.cpyram + ' CPYRAM' : '') + (r.cquad4 ? ' / ' + r.cquad4 + ' CQUAD4' : ''))),
+    opVTK: () => run('导出 VTK', () => announced(() => { api.exportVTK('blockhex.vtk'); })),
+    opMSH: () => run('导出 Fluent MSH', () => { const scale = num('inCfdScale', '缩放系数'); return announced(() => cfdReport(api.exportMSH('blockhex.msh', { scale }))); }),
+    opCGNS: () => run('导出 CGNS', () => { const scale = num('inCfdScale', '缩放系数'); return announced(() => cfdReport(api.exportCGNS('blockhex.cgns', { scale }))); }),
     opSave: () => saveSession(), opOpen: () => $('fileSession').click(),
     opImport: () => $('fileStep').click(),
     opJoinGeom: () => run('合并几何', () => {
@@ -5628,28 +5737,57 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
 
-  // ------------------------------------------------------------------ scripts
+  // ------------------------------------------------------------------ scripts and long operations
   // While a script runs the view follows it: after each command the script API calls host.tick (see BH.steppable in
   // script.js). The tick draws the model as it is now, marks what the command changed the way the step playback does,
   // shows which step is running and waits until the browser has painted. Everything that could change the model under
   // the running script is locked meanwhile; turning, panning and zooming the view stay available.
-  let scriptBusy = false;
+  // A long operation (a big mesh, its export …) runs in slices, from a script or from a button: between two slices
+  // the script API calls host.progress and host.breathe, so the status bar shows how far it is and the page keeps
+  // drawing and reacting. What cannot be sliced (reading a STEP file in the geometry kernel, commands inside a
+  // callback of a script) is announced before it starts; the moving bar of the status line is animated by the
+  // compositor, which keeps it going while the script thread is busy.
+  let scriptBusy = false, busyWhat = '', inScript = false, longOp = null;
   const live = { n: 0, mesh: null, spent: 0 };   // commands done in this run, the mesh on screen, time spent drawing
-  // resolves after the next paint
+  // resolves in the next frame (what is on the page now is painted in that frame or the one before), or after 50 ms
+  // when no frame comes (a window that is not being drawn)
   const nextPaint = () => new Promise(res => {
-    const t = setTimeout(res, 200);
-    requestAnimationFrame(() => setTimeout(() => { clearTimeout(t); res(); }, 0));
+    const t = setTimeout(res, 50);
+    requestAnimationFrame(() => { clearTimeout(t); res(); });
   });
-  function setBusy(on) {
-    scriptBusy = on;
+  // lets the page draw and handle input. A hidden page gets no frames and its timers are slowed down: only give way.
+  const giveWay = new MessageChannel(), waiting = [];
+  giveWay.port1.onmessage = () => { const f = waiting.shift(); if (f) f(); };
+  const breathe = () => (document.hidden ? new Promise(res => { waiting.push(res); giveWay.port2.postMessage(0); }) : nextPaint());
+  function setBusy(on, what) {
+    scriptBusy = on; busyWhat = on ? what || '' : '';
+    if (!on) { longOp = null; inScript = false; }
     document.body.classList.toggle('busy', on);
     document.querySelectorAll('#titlebar button, #ribbon, #tree, #selList, #taskPanel, #filters, #playbar').forEach(el => { el.inert = on; });
+    if (on) showProgress(); else { $('stProg').hidden = true; if ($('status').className === 'busy') { $('status').className = ''; $('status').textContent = ''; } }
   }
+  const LONGNAME = { surfaceDeviation: '计算网格到几何面的距离', importStep: '导入几何' };
   function showProgress() {
-    const s = play.steps[play.steps.length - 1], st = $('status');
+    if (!scriptBusy) return;
+    const s = play.steps[play.steps.length - 1], st = $('status'), bar = $('stProg');
+    let t = inScript ? '正在执行第 ' + (live.n + 1) + ' 步…' + (live.n && s ? '　已完成第 ' + live.n + ' 步：' + (STEPNAME[s.name] || s.name) : '') : busyWhat + '…';
+    bar.hidden = !(longOp && longOp.p.total > 0);
+    if (longOp) {
+      const p = longOp.p, what = LONGNAME[longOp.name] || STEPNAME[longOp.name] || longOp.name, isCmd = longOp.name in STEPNAME;
+      const pct = p.total > 0 ? Math.min(100, Math.floor(100 * p.done / p.total)) : 0;
+      const detail = p.total > 0 ? '　' + (p.unit ? p.unit + ' ' + Math.floor(p.done) + ' / ' + p.total + '　' : '') + pct + '%' : (p.note ? '　' + p.note : '');
+      if (inScript) t = (isCmd ? '正在执行第 ' + (live.n + 1) + ' 步：' : '已完成 ' + live.n + ' 步，') + what + detail;
+      else t = '正在' + what + detail;
+      bar.firstChild.style.width = pct + '%';
+    }
     st.className = 'busy';
-    st.textContent = '正在执行第 ' + (live.n + 1) + ' 步…' + (live.n && s ? '　已完成第 ' + live.n + ' 步：' + (STEPNAME[s.name] || s.name) : '');
+    st.textContent = t;
     $('stCounts').textContent = counts();
+  }
+  // the distance of a big mesh to the geometry is measured in slices before the quality panel asks for it
+  async function measureDeviation() {
+    if (!model.mesh) return;
+    try { await api.$surfaceDeviation(); } catch (e) { /* the panel reports it */ }
   }
   async function scriptTick() {
     if (document.hidden) return;   // nobody sees the page and it gets no frames: do not spend time drawing
@@ -5671,13 +5809,14 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     if (viewingPast()) showStep(play.steps.length - 1);
     play.active = false; play.diff = null;
     scriptOut.length = 0; $('scriptOut').textContent = '';
-    setBusy(true);
     live.n = 0; live.mesh = model.mesh; live.spent = 0;
+    setBusy(true, '脚本正在运行'); inScript = true; showProgress();
     const t0 = performance.now(), sec = ms => (ms / 1000).toFixed(2) + ' s';
     let ok = true;
     try {
       showProgress(); if (!document.hidden) await nextPaint();
       await api.run(code, { stepping: true });
+      await measureDeviation();
       play.active = false; play.diff = null;
       refreshAll(); setView('fit');
       log('脚本运行完成，用时 ' + sec(performance.now() - t0) + '（共 ' + live.n + ' 步，其中逐步显示 ' + sec(live.spent) + '）');

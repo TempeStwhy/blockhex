@@ -2,6 +2,15 @@
   'use strict';
   const BH = G.BH, V = BH.V, ekey = BH.ekey, fkey = BH.fkey, parseKey = BH.parseKey;
 
+  // Long operations are written as generators ("...Steps"): they yield { done, total, unit } from time to time and
+  // return their result. The first yield also says whether the job is big enough to be worth showing ({ big }).
+  // BH.drain runs one to its end at once; the script API can instead run it in slices and let the page draw in
+  // between (drive in script.js), so that a big mesh does not freeze the interface.
+  BH.drain = gen => { let s; while (!(s = gen.next()).done); return s.value; };
+  // above these sizes an operation is run in slices: cells to mesh, nodes x iterations to smooth, elements to
+  // write, nodes to project on a free-form surface
+  BH.LONG = { mesh: 20000, smooth: 400000, bdf: 50000, dev: 3000 };
+
   // node parameters t[0..n] in [0,1], measured from the law origin
   BH.lawParams = function (law, n, L) {
     const t = new Array(n + 1);
@@ -139,7 +148,7 @@
     return mn === Infinity ? 0 : mn;
   }
 
-  BH.generateMesh = function (model, opts) {
+  BH.generateMeshSteps = function* (model, opts) {
     opts = opts || {};
     const st = model.st, D = model.derive();
     const X = [];
@@ -260,6 +269,9 @@
     const only = opts.blocks && opts.blocks.length;
     const bids = (only ? opts.blocks : Object.keys(st.blocks).map(Number)).slice().sort((a, b) => a - b);
     const hex = [], hexBlock = [], blockInfo = {};
+    let cells = 0, nb = 0;
+    for (const bid of bids) { const n = model.blockN(bid), r = st.blocks[bid].r || [1, 1, 1]; cells += n[0] * n[1] * n[2] / (r[0] * r[1] * r[2]); }
+    yield { done: 0, total: bids.length, unit: '块', big: cells > BH.LONG.mesh };
     for (const bid of bids) {
       const v = st.blocks[bid].v, [fI, fJ, fK] = model.blockN(bid);
       // Magix3D unrefine: the block only takes every r-th node of its faces along a direction (semi-conformal mesh)
@@ -288,6 +300,7 @@
       }
       if (vol < 0) for (let e = first; e < hex.length / 8; e++) for (let q = 0; q < 4; q++) { const t = hex[8 * e + q]; hex[8 * e + q] = hex[8 * e + 4 + q]; hex[8 * e + 4 + q] = t; }
       blockInfo[bid] = { nI, nJ, nK, first, count: nI * nJ * nK };
+      yield { done: ++nb, total: bids.length, unit: '块' };
     }
     // 2D faces that belong to no block are meshed with quadrangles
     const quad = [], quadFace = [];
@@ -306,6 +319,7 @@
     model.mesh = mesh;
     return mesh;
   };
+  BH.generateMesh = (model, opts) => BH.drain(BH.generateMeshSteps(model, opts));
 
   // an element of a degenerate block has repeated nodes: prism (6 nodes) or pyramid (5 nodes).
   // returns {type:'hex'|'penta'|'pyr', n:[node ids]} in Nastran order, or null for an unsupported shape
@@ -353,7 +367,7 @@
 
   // Laplacian smoothing: block-interior nodes move freely, interior nodes of boundary faces are
   // re-projected on the associated surface, vertices and edge nodes stay fixed
-  BH.smoothMesh = function (model, iters) {
+  BH.smoothMeshSteps = function* (model, iters) {
     const mesh = model.mesh;
     if (!mesh) throw new Error('请先生成网格');
     const nn = mesh.nn, X = mesh.X, kind = new Int8Array(nn), surf = new Int32Array(nn).fill(-1);
@@ -376,8 +390,10 @@
       if (kind[x] === 0) adj[x].add(y);
       if (kind[y] === 0) adj[y].add(x);
     }
+    yield { done: 0, total: iters, unit: '轮', big: nn * iters > BH.LONG.smooth };
     for (let it = 0; it < iters; it++) {
       for (let n = 0; n < nn; n++) {
+        if (n % 5000 === 4999) yield { done: it + n / nn, total: iters, unit: '轮' };
         if (kind[n] === 2) continue;
         const nb = kind[n] === 1 ? adjFace.get(n) : adj[n];
         let s = [0, 0, 0], c = 0;
@@ -399,6 +415,7 @@
     }
     return BH.updateQuality(mesh);
   };
+  BH.smoothMesh = (model, iters) => BH.drain(BH.smoothMeshSteps(model, iters));
 
   // quads on the outside of the mesh (or of a subset of elements), for display
   BH.meshSkin = function (mesh, keep) {
@@ -425,7 +442,7 @@
   }
   const f8 = v => String(v).padStart(8);
 
-  BH.exportBDF = function (model, opts) {
+  BH.exportBDFSteps = function* (model, opts) {
     const mesh = model.mesh;
     if (!mesh) throw new Error('请先生成网格');
     opts = opts || {};
@@ -445,8 +462,10 @@
       // free number of fields: 8 per line after the name, continuation lines start with '+'
       for (let i = 0; i < vals.length; i += 8) L.push((i ? '+       ' : name.padEnd(8)) + vals.slice(i, i + 8).map(f8).join('') + (i + 8 < vals.length ? '+' : ''));
     };
-    const els = [], cnt = { hex: 0, penta: 0, pyr: 0 };
+    const els = [], cnt = { hex: 0, penta: 0, pyr: 0 }, total = 2 * mesh.ne + mesh.nn;
+    yield { done: 0, total, big: mesh.ne > BH.LONG.bdf };
     for (let e = 0; e < mesh.ne; e++) {
+      if (e % 10000 === 9999) yield { done: e, total };
       const sh = BH.elemShape(mesh, e);
       if (!sh) throw new Error('第 ' + (e + 1) + ' 个单元退化成了不支持的形状，无法导出');
       els.push(sh); cnt[sh.type]++;
@@ -462,16 +481,18 @@
     });
     L.push('MAT1    ' + f8(1) + f8(opts.E || '2.1+5') + f8('') + f8(opts.nu || '0.3') + f8(opts.rho || '7.85-9'));
     for (let n = 0; n < mesh.nn; n++) {
+      if (n % 10000 === 9999) yield { done: mesh.ne + n, total };
       L.push('GRID*   ' + String(n + 1).padStart(16) + ''.padStart(16) + f16(mesh.X[3 * n]) + f16(mesh.X[3 * n + 1]) + '*');
       L.push('*       ' + f16(mesh.X[3 * n + 2]));
     }
-    els.forEach((sh, e) => {
-      const pid = pidOf[mesh.hexBlock[e]], ids = sh.n.map(n => n + 1);
+    for (let e = 0; e < els.length; e++) {
+      if (e % 10000 === 9999) yield { done: mesh.ne + mesh.nn + e, total };
+      const sh = els[e], pid = pidOf[mesh.hexBlock[e]], ids = sh.n.map(n => n + 1);
       if (sh.type === 'hex') {
         L.push('CHEXA   ' + f8(e + 1) + f8(pid) + ids.slice(0, 6).map(f8).join('') + '+');
         L.push('+       ' + f8(ids[6]) + f8(ids[7]));
       } else card(sh.type === 'penta' ? 'CPENTA' : 'CPYRAM', [e + 1, pid].concat(ids));
-    });
+    }
     for (let i = 0; i < (mesh.nq || 0); i++) card('CQUAD4', [mesh.ne + i + 1, shellOf[mesh.quadFace[i]]].concat(Array.from(mesh.quad.subarray(4 * i, 4 * i + 4)).map(n => n + 1)));
     // groups of vertices / edges / faces: node sets, and the extra groups of the blocks as element sets
     let sid = 0;
@@ -495,6 +516,7 @@
     L.push('ENDDATA');
     return L.join('\n') + '\n';
   };
+  BH.exportBDF = (model, opts) => BH.drain(BH.exportBDFSteps(model, opts));
 
   BH.exportVTK = function (model) {
     const mesh = model.mesh;
