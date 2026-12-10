@@ -42,6 +42,19 @@ for (const s of bh.surfaces({ type: 'cyl', axis: 'y' })) {
 bh.setSize(12);
 bh.ogrid(bh.blocks(), bh.boundaryFaces(isEnd), 0.55, 4);
 
+// 沿管道方向的尺寸跟着端面走：取进口 / 出口截面上网格边的平均长度（边长之和 / 段数之和），主管和支管各算各的，
+// 这样沿流向的单元和截面上的单元差不多大（原先统一 12，比截面上的单元长）
+const sizeOn = on => {
+  let len = 0, n = 0;
+  bh.edges((c, e) => { if (on(e.a) && on(e.b)) { len += V.len(V.sub(e.b, e.a)); n += e.n; } });
+  return len / n;
+};
+const along = k => bh.edges((c, e) => Math.abs(e.b[k] - e.a[k]) > 0.9 * V.len(V.sub(e.b, e.a)) && (k === 2 || c[1] > R));
+const hMain = sizeOn(p => Math.abs(p[2] - z0) < 1e-6), hBranch = sizeOn(p => Math.abs(p[1] - yTop) < 1e-6);
+bh.setSize(hMain, along(2));
+bh.setSize(hBranch, along(1));
+bh.print('沿管道方向的尺寸：主管 ' + hMain.toFixed(2) + '，支管 ' + hBranch.toFixed(2) + '（取自进出口截面的平均边长）');
+
 // 流体边界：端面按组名导出为进口 / 出口，没有分组的外表面在导出时自动归为壁面
 bh.setGroup(bh.boundaryFaces(c => Math.abs(c[2] - z0) < 1e-6), 'inlet_main');
 bh.setGroup(bh.boundaryFaces(c => Math.abs(c[1] - yTop) < 1e-6), 'inlet_branch');
