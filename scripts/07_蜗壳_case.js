@@ -10,21 +10,26 @@
 //   E- ─ K- ──── X- ──── R-
 //        │   B1   │   B2   │
 //        C- ──── Q- ──── D-
-// 沿流向排成一串（进口管 12 个截面，螺旋段每 10° 一个，最后几个截面逐步转到封头的斜面上），再整体做两次 O 型切分；
-// 进口圆面、出口带、封头不包边。外面一圈是贴壁层，它的内圈沿壁面等距，所以绕一周层厚不变；
-// 里面再套一圈过渡层，内圈在外圆弧上是直线，把圆形过渡到芯部的多边形。两圈的厚度都随截面大小变，在棱线的尖角里收窄。
-// 进口管里隔舌附近的碎面（S4/S5 的舌尖、S8）不单独分块，和圆管壁面合并成一个几何面，块面整体贴上去。
+// 沿流向排成一串（进口管 12 个截面，螺旋段每 10° 一个，最后几个截面逐步转到封头的斜面上），再整体做一次 O 型切分；
+// 进口圆面、出口带、封头不包边。O 型层只有一圈，内圈在外圆弧上是直线，把圆形过渡到芯部的多边形，厚度随截面大小变，在棱线的尖角里收窄。
+// 进口管的分区（参照 ICEM 里这一段的分块）：
+//   · 舌尖上游的圆管段截面上没有特征，合并成 1 个芯块加 4 个 O 型块，到舌尖截面再分成 6 + 10 块；
+//   · 隔舌面单独分出来：它和圆管的交线是一条绕过舌尖的 U 形线，舌尖截面的 C-K-K-C 四个顶点就排在这条线上，
+//     往下游 C 一直沿着它走到 y=125 接上棱线。于是 C-K-K-C 之间的块面只贴隔舌一侧，其余的只贴圆管；
+//   · 隔舌面和圆唇前端的交线没有单独分（S8 和 S4 S5 仍合并成“隔舌一侧”一个面），原因见下面几何部分的说明。
+// 螺旋段的分区没有变，两段在 y=0 截面上逐块对接。
 bh.reset();
 await bh.importStep('caseinlet.STEP', { deflection: 0.0001 });
 await bh.importStep('caseoutlet.STEP', { deflection: 0.0001 });
 const R0 = 496.658, H = 17.7, RAD = Math.PI / 180, SG = [-1, 1];
 const SIZE = 18;                                                                       // 网格尺寸
-// 贴壁层：壁面函数的配置（水、进口流速约 5 m/s 时 y+≈60）。第一层 0.3，增长率 1.2，10 层，总厚 TBL≈7.8；
-// 截面小或夹角尖、放不下 TBL 的地方整体按比例变薄，层数不变
-const NL = 10, RATIO = 1.2, H1 = 0.3, TBL = H1 * (Math.pow(RATIO, NL) - 1) / (RATIO - 1);
-// 过渡层：NB 层，接着贴壁层最后一层按 RB 继续长，总厚 TB；出口带上（两圈圆唇之间只有 35.4 高）只给 TBE
-const NB = 4, RB = 1.35, TB = H1 * Math.pow(RATIO, NL) * (Math.pow(RB, NB) - 1) / (RB - 1), TBE = 3.5;
-const LF = [0.35, 0.55];                                                               // 棱线处两圈辐条长度的上限：到相邻顶点距离的比例
+// O 型层只有一圈：NL 层，第一层 H1，增长率 RATIO，名义总厚 TBL≈17.8（壁面函数的配置：水、进口流速约 5 m/s 时 y+≈60）。
+// 内圈在外圆弧上是直线（芯部的块在角点处要有明显的角），所以层厚沿壁面有变化：顶点处是名义厚度，两个顶点之间的弧上厚出一个弓高；
+// 截面小或夹角尖、放不下的地方整体变薄，层数不变。
+// 内圈顶点离壁面的距离分两步算：先走 T1（紧贴壁面的那一段），再走 TB；出口带上（两圈圆唇之间只有 35.4 高）第二步只给 TBE
+const NL = 14, RATIO = 1.2, H1 = 0.3, TBL = H1 * (Math.pow(RATIO, NL) - 1) / (RATIO - 1);
+const T1 = 0.44 * TBL, TB = TBL - T1, TBE = 3.5;
+const LF = [0.35, 0.5], TWEAK = 0.5;                                                  // 棱线处辐条两步长度的上限：到相邻顶点距离的比例；螺旋段第二步偏向外圆弧一侧的权重
 const cyl = (r, deg, z) => [r * Math.cos(deg * RAD), r * Math.sin(deg * RAD), z];
 const rad = p => Math.hypot(p[0], p[1]);
 const [VIN, VSP] = bh.solids();
@@ -52,10 +57,13 @@ const atY = (pts, Y) => {
   const a = pts[k - 1], b = pts[k];
   return V.lerp(a, b, b[1] > a[1] ? (Y - a[1]) / (b[1] - a[1]) : 0);
 };
-// 壁面分两组合并：y<125 的外壁（S0 S3）一组；其余（圆管 S1 S2、隔舌面 S8、带圆唇的喉部壁面 S4 S5）一组。
-// 这样 y<125 那段棱线和 y=125 的一圈接缝还留着，隔舌附近的碎线（舌尖、隔舌面与圆管的交线）都并掉了
+// 壁面分三组合并：y<125 的外壁（S0 S3）；圆管（S1 S2，两半是同一个管壁）；隔舌一侧（隔舌面 S8 和带圆唇的喉部壁面 S4 S5）。
+// 圆管和隔舌面的交线（一条绕过舌尖的 U 形线）、y<125 那段棱线、y=125 的一圈接缝都留着，块的边沿着它们走；
+// 隔舌面和圆唇前端的交线（S8 与 S4 S5 之间）并掉了：要把它也分出来，截面上得再多一列块并一直通到螺旋段，或者用退化块
 const meshIn = sIn.filter(i => i.type === 'mesh'), lowIn = meshIn.filter(i => i.bbox[1][1] < 126 && Math.abs(i.center[2]) > 60).map(i => i.name);
-const outerLow = bh.joinSurfaces(lowIn), wallIn = bh.joinSurfaces(meshIn.map(i => i.name).filter(x => !lowIn.includes(x)));
+const pipeParts = meshIn.filter(i => i.bbox[1][1] > 500).map(i => i.name), tongueParts = meshIn.map(i => i.name).filter(x => !lowIn.includes(x) && !pipeParts.includes(x));
+const outerLow = bh.joinSurfaces(lowIn), pipeIn = bh.joinSurfaces(pipeParts), tongue = bh.joinSurfaces(tongueParts);
+const tongueU = bh.joinCurves(SG.map(s => curveNear(VIN, [459.9, 262.1, s * 62.8])));  // 隔舌面的轮廓：从 y=125 绕过舌尖（y=375）回到 y=125
 const rimIn = bh.joinCurves(bh.surfaceInfo(portIn).curves);
 const Y_SEAM = 125.035, seamIn = bh.joinCurves(SG.map(s => curveNear(VIN, [600, Y_SEAM, s * 124.2])));
 const cutArc = bh.joinCurves(SG.map(s => curveNear(VIN, [600.9, 0, s * 123.7])));     // y=0 截面：外圆弧
@@ -103,13 +111,15 @@ for (const s of SG) {
     return bh.closestOn(ridgeSp[s], V.lerp(P[k - 1], P[k], (th - ang[k - 1]) / (ang[k] - ang[k - 1]))).p;
   };
 }
-bh.print('进口管：壁面 ' + wallIn + '（' + bh.surfaceInfo(wallIn).parts.join(' ') + ' 合并）和 ' + outerLow + '（' + bh.surfaceInfo(outerLow).parts.join(' ') + ' 合并），出口带 ' + stripIn + '，进口圆面 ' + portIn);
+const parts = x => x + '（' + bh.surfaceInfo(x).parts.join(' ') + ' 合并）';
+bh.print('进口管：圆管 ' + parts(pipeIn) + '，隔舌一侧 ' + parts(tongue) + '，y<125 的外壁 ' + parts(outerLow) + '，出口带 ' + stripIn + '，进口圆面 ' + portIn);
 bh.print('螺旋段：外壁 ' + outerSp + '，喉部 ' + throatSp[-1] + ' ' + throatSp[1] + '，出口带 ' + stripSp + '，封头 ' + capSp);
 
 // ---------- 截面 ----------
 // 每个截面：顶点 E K C Q D R X（各有 z<0、z>0 两个），截面内的二维坐标 (a 向外, b 沿 z)，外圆弧的圆心 a0、半径 rho，
 // walls(s) = 棱线两侧的几何（外壁, 喉部一侧）
-const YS = [600, 525, 455, 385, 320, 258, 199, 160, Y_SEAM, 85, 42, 0], JR = 4, JS = 6, JM = 8, J0 = YS.length - 1;   // 第一个有棱线的截面、出口带的尽头、y=125 的接缝、y=0
+const YS = [600, 525, 455, 368, 320, 258, 199, 160, Y_SEAM, 85, 42, 0], JT = 3, JR = 4, JS = 6, JM = 8, J0 = YS.length - 1;   // 舌尖、第一个有棱线的截面、出口带的尽头、y=125 的接缝、y=0
+const Y_TIP = [352, 372.5], TIP_H = 0.55, LEAN = 0.5;                                                            // 舌尖截面上 C、K 在隔舌轮廓线上的位置（y）；C 的内圈顶点压低、往轮廓线外侧偏的比例
 const TH = [];
 for (let k = 1; k <= 31; k++) TH.push(-10 * k);
 TH.push(-318);
@@ -128,22 +138,29 @@ const arcPoints = (sec, C, put) => {
 };
 const inside = sec => { sec.X = [0, 1].map(i => V.lerp(V.lerp(sec.K[i], sec.R[i], 0.36), sec.Q[i], 0.12)); };
 YS.forEach((Y, j) => {
-  const outer = j > JM ? outerLow : wallIn;
-  const sec = { to3: (a, b) => [a, Y, b], to2: p => [p[0], p[2]], walls: () => [outer, wallIn] };
+  const outer = j > JM ? outerLow : pipeIn;
+  const sec = { to3: (a, b) => [a, Y, b], to2: p => [p[0], p[2]], walls: () => [outer, j < JR ? pipeIn : tongue] };
   const ao = bh.closestOn(outer, [900, Y, 0]).p[0];
   if (Y > 330) {
     // 圆管段：左侧没有特征，C、K 也放在圆上
-    const al = bh.closestOn(wallIn, [300, Y, 0]).p[0], put = on(j === 0 ? rimIn : wallIn);
+    const al = bh.closestOn(pipeIn, [300, Y, 0]).p[0], put = on(j === 0 ? rimIn : pipeIn);
     sec.a0 = (ao + al) / 2; sec.rho = (ao - al) / 2;
-    arcPoints(sec, s => put(sec.to3(sec.a0 + sec.rho * Math.cos(155 * RAD), s * sec.rho * Math.sin(155 * RAD))), put);
-    sec.K = SG.map(s => put([sec.a0 - sec.rho - 15, Y, s * 27]));
+    if (j === JT) {
+      // 舌尖截面：C、K 四个顶点放在隔舌面的轮廓线上，绕着舌尖排（这个截面在壁面上不是平的）。
+      // 于是它上游的块面全在圆管上，下游 C-K-K-C 之间的块面全在隔舌面上
+      arcPoints(sec, s => on(tongueU)(atY(ridgeIn[s], Y_TIP[0])), put);
+      sec.K = SG.map(s => on(tongueU)(atY(ridgeIn[s], Y_TIP[1])));
+    } else {
+      arcPoints(sec, s => put(sec.to3(sec.a0 + sec.rho * Math.cos(155 * RAD), s * sec.rho * Math.sin(155 * RAD))), put);
+      sec.K = SG.map(s => put([sec.a0 - sec.rho - 15, Y, s * 27]));
+    }
   } else {
     const c = atY(ridgeIn[1], Y);
     sec.a0 = (ao * ao - c[0] * c[0] - c[2] * c[2]) / (2 * (ao - c[0])); sec.rho = ao - sec.a0;
     // y=0 是和螺旋段共用的截面，y=125 是外壁两组面的接缝：外圆弧上的顶点放在这两圈线上
     arcPoints(sec, s => atY(ridgeIn[s], Y), on(j === J0 ? cutArc : j === JM ? seamIn : outer));
-    if (j === J0) sec.K = SG.map(s => bh.closestOn(cutLip[s], lipTop(wallIn, 0, s)).p);
-    else sec.K = j > JS ? SG.map(s => lipTop(wallIn, Math.asin(Y / R0) / RAD, s)) : SG.map(s => bh.closestOn(wallIn, [455, Y, s * 27]).p);
+    if (j === J0) sec.K = SG.map(s => bh.closestOn(cutLip[s], lipTop(tongue, 0, s)).p);
+    else sec.K = j > JS ? SG.map(s => lipTop(tongue, Math.asin(Y / R0) / RAD, s)) : SG.map(s => bh.closestOn(tongue, [455, Y, s * 27]).p);
     if (j >= JS) sec.E = SG.map(s => cyl(R0, j === JS ? A_END : Math.asin(Y / R0) / RAD, s * H));
   }
   inside(sec);
@@ -245,6 +262,13 @@ outline(J0, cutLip, cutArc, cutStrip);
 outline(n, capLip, capArc, capEnd);
 bh.associate(ARC.slice(1, -1).map(([k, i]) => g(JM, k, i)).concat(arcEdges(JM)), seamIn, false);
 bh.associate(e(g(JS, 'E', 0), g(JS, 'E', 1)), endIn, false);
+// 隔舌面的轮廓：舌尖截面上的 C-K-K-C 三条边，和从舌尖到 y=125 的两串 C-C 边
+bh.associate([e(g(JT, 'K', 0), g(JT, 'K', 1))], tongueU, false);
+for (const i of [0, 1]) {
+  const tu = [g(JT, 'K', i), e(g(JT, 'C', i), g(JT, 'K', i)), g(JM, 'C', i)];
+  for (let j = JT; j < JM; j++) tu.push(g(j, 'C', i), e(g(j, 'C', i), g(j + 1, 'C', i)));
+  bh.associate(tu, tongueU, false);
+}
 for (const i of [0, 1]) {
   const s = SG[i], ein = [], esp = [], rin = [], rsp = [];
   for (let j = JS; j < n; j++) (j < J0 ? ein : esp).push(e(g(j, 'E', i), g(j + 1, 'E', i)));
@@ -252,17 +276,18 @@ for (const i of [0, 1]) {
   bh.associate(ein, edgeIn[s], false); bh.associate(esp, edgeSp[s], false);
   bh.associate(rin, ridgeLow[s], false); bh.associate(rsp, ridgeSp[s], false);
 }
-// 面：进口管 y>125 的壁面和整个隔舌 / 喉部一侧贴合并面，y<125 的外壁贴另一个合并面；螺旋段分外壁、上下喉部；
-// 出口带、进口圆面、封头各贴各的
-const fIn = [quad(JS, [['E', 0], ['E', 1], ['K', 1], ['K', 0]])], fLow = [], fOut = [], fTh = { '-1': [], 1: [] }, fStripIn = [], fStripSp = [];
+// 面：进口管分圆管（y>125 的外圆弧，和舌尖上游的整圈）、隔舌一侧（舌尖下游 C-K-K-C 之间，有出口带后是 C-K-E）、y<125 的外壁；
+// 螺旋段分外壁、上下喉部；出口带、进口圆面、封头各贴各的
+const fPipe = [], fTongue = [quad(JS, [['E', 0], ['E', 1], ['K', 1], ['K', 0]])], fLow = [], fOut = [], fTh = { '-1': [], 1: [] }, fStripIn = [], fStripSp = [];
 for (let j = 0; j < n; j++) {
   const outer = ARC.slice(1).map(([k, i], q) => slab(j, ARC[q][0], ARC[q][1], k, i));
   const th = i => [slab(j, 'K', i, 'C', i)].concat(j >= JS ? [slab(j, 'E', i, 'K', i)] : []);
-  if (j < J0) { (j < JM ? fIn : fLow).push(...outer); fIn.push(...th(0), ...th(1), ...(j < JS ? [slab(j, 'K', 0, 'K', 1)] : [])); }
+  if (j < J0) { (j < JM ? fPipe : fLow).push(...outer); (j < JT ? fPipe : fTongue).push(...th(0), ...th(1), ...(j < JS ? [slab(j, 'K', 0, 'K', 1)] : [])); }
   else { fOut.push(...outer); fTh[-1].push(...th(0)); fTh[1].push(...th(1)); }
   if (j >= JS) (j < J0 ? fStripIn : fStripSp).push(slab(j, 'E', 0, 'E', 1));
 }
-bh.associate(fIn, wallIn, false);
+bh.associate(fPipe, pipeIn, false);
+bh.associate(fTongue, tongue, false);
 bh.associate(fLow, outerLow, false);
 bh.associate(fOut, outerSp, false);
 for (const s of SG) bh.associate(fTh[s], throatSp[s], false);
@@ -271,7 +296,7 @@ bh.associate(fStripSp, stripSp, false);
 bh.associate(secFaces(0), portIn, false);
 bh.associate(secFaces(n), capSp, false);
 
-// ---------- 两次 O 型切分：进口圆面、出口带、封头不包边 ----------
+// ---------- O 型切分（一圈）：进口圆面、出口带、封头不包边 ----------
 const nbr = () => {
   const m = {};
   for (const x of bh.edges()) { const [a, b] = x.slice(1).split('-').map(t => 'N' + t); (m[a] = m[a] || new Set()).add(b); (m[b] = m[b] || new Set()).add(a); }
@@ -284,22 +309,16 @@ const split = (blocks, keep, nl) => {
   const after = nbr();
   return v => [...after[v]].find(x => !before[v].has(x));
 };
-const core = bh.blocks();                                                              // 切分后这些块留在芯部，第二次还是切它们
-const in1 = split(core, secFaces(0).concat(fStripIn, fStripSp, secFaces(n)), NL);
+const in1 = split(bh.blocks(), secFaces(0).concat(fStripIn, fStripSp, secFaces(n)), NL);
 const g1 = (j, k, i) => k === 'X' ? g(j, k, i) : in1(g(j, k, i));
-const stripCore = [];
-for (let j = JS; j < n; j++) stripCore.push(F([g1(j, 'E', 0), g1(j, 'E', 1), g1(j + 1, 'E', 1), g1(j + 1, 'E', 0)]));
-const in2 = split(core, secFaces(0, g1).concat(stripCore, secFaces(n, g1)), NB);
-const g2 = (j, k, i) => k === 'X' ? g(j, k, i) : in2(g1(j, k, i));
-const RING = [g1, g2];
-// 两圈内圈顶点按截面重新摆，第 1 圈离壁面 t（贴壁层），第 2 圈离壁面 t+tb。外圆弧上的往圆心走；出口带上的留在出口带上；
-// 圆唇最外点沿径向走；棱线上的沿两侧壁面的角平分线走，夹角钝的走满（t/sin），夹角尖的只走一小段，两圈都在尖角里收窄
-const thick = { min: Infinity, max: 0, ridge: Infinity, full: 0, buf: [Infinity, 0] };
+// 内圈顶点按截面重新摆，离壁面 t+tb（先走 t，再走 tb，每个顶点给出这两步的位置，用第二步的）。外圆弧上的往圆心走；出口带上的留在出口带上；
+// 圆唇最外点沿径向走；棱线上的沿两侧壁面的角平分线走，夹角钝的走满（t/sin），夹角尖的只走一小段，在尖角里收窄
+const thick = { min: Infinity, max: 0, ridge: Infinity, full: 0 };
 S.forEach((sec, j) => {
   const dKQ = Math.min(V.dist(sec.K[0], sec.Q[0]), V.dist(sec.K[1], sec.Q[1])), gap = 0.3 * dKQ;     // 圆唇到外圆弧之间要留出芯部
-  const t = Math.min(TBL, gap), tk = Math.min(TBL, 0.25 * sec.rho, gap), tb = Math.max(0.3 * t, Math.min(TB, 0.42 * dKQ - t));
-  const c3 = sec.to3(sec.a0, 0), names = [], pts = [], P = {};
-  const put = (k, i, p) => { p.forEach((q, r) => { names.push(RING[r](j, k, i)); pts.push(q); }); P[k + i] = p[1]; };
+  const t = Math.min(T1, gap), tk = Math.min(T1, 0.25 * sec.rho, gap), tb = Math.max(0.3 * t, Math.min(TB, 0.42 * dKQ - t));
+  const c3 = sec.to3(sec.a0, 0), names = [], pts = [], P = {}, P1 = {};
+  const put = (k, i, p) => { names.push(g1(j, k, i)); pts.push(p[1]); P[k + i] = p[1]; P1[k + i] = p[0]; };
   for (const i of [0, 1]) {
     // 棱线上的内圈顶点：沿两侧壁面方向的角平分线走。壁面方向取"到壁面上离棱线 Lmax 远处的弦"，和辐条的长度同一个尺度
     //（两侧壁面在棱线附近都是弯的，取太近的切向会让辐条贴到其中一侧壁面上）
@@ -307,17 +326,17 @@ S.forEach((sec, j) => {
     const t1 = V.norm(V.sub(bh.closestOn(w1, V.add(C3, V.mul(V.norm(V.sub(sec.Q[i], C3)), Lmax))).p, C3));
     const t2 = V.norm(V.sub(bh.closestOn(w2, V.add(C3, V.mul(V.norm(V.sub(sec.K[i], C3)), Lmax))).p, C3));
     const sum = V.add(t1, t2), half = Math.acos(Math.max(-1, Math.min(1, V.dot(t1, t2)))) / 2 / RAD;
-    let dir = V.len(sum) > 0.6 ? V.norm(sum) : V.norm(V.sub(c3, C3));
-    const L = [Math.min(t / Math.sin(half * RAD), Lmax), Math.min((t + tb) / Math.sin(half * RAD), LF[1] * Math.min(dq, dk))];
+    // 舌尖截面上 C、K 绕着舌尖排在轮廓线上，那里隔舌面刚从管壁上长出来，两侧壁面几乎共面：内圈顶点直接朝管轴走
+    const tip = j === JT, dir = tip ? V.norm(V.sub([sec.a0, C3[1], 0], C3)) : V.len(sum) > 0.6 ? V.norm(sum) : V.norm(V.sub(c3, C3));
+    const L = tip ? [TIP_H * t, TIP_H * (t + tb)] : [Math.min(t / Math.sin(half * RAD), Lmax), Math.min((t + tb) / Math.sin(half * RAD), LF[1] * Math.min(dq, dk))];
     L[1] = Math.max(L[1], 1.3 * L[0]);
-    const iC = () => L.map(l => V.add(C3, V.mul(dir, l)));
-    // 进口管 y=125~330 的截面上，棱线两侧的壁面在同一个合并面里：把辐条往喉部一侧偏一点，
-    // 直到离内圈顶点最近的壁面点明确落在喉部一侧，绕圆唇到棱线的那段内圈边才能跟着喉部壁面走
-    if (j >= JR && j <= JM) for (let a = 0.15; a < 0.8; a += 0.15) {
-      if (iC().every(p => { const q = V.sub(bh.closestOn(w2, p).p, C3); return V.dot(q, t2) > V.dot(q, t1) + 0.3 * V.len(q); })) break;
-      dir = V.norm(V.lerp(V.norm(sum), t2, a));
-    }
-    thick.ridge = Math.min(thick.ridge, L[0] * Math.sin(half * RAD));
+    // 舌尖截面上，C 处轮廓线是光滑的，C-K 和沿流向的 C-C 两条边在壁面上首尾相接成 180°（轮廓线绕舌尖拐弯，拐点只能落在光滑曲线上）。
+    // 芯部靠这条棱的块在 C 的内圈顶点处有三条边：去 K 的、沿流向的（这两条方向相反）、去 Q 的，三条都躺在内圈面里，体积为零。
+    // 所以这个内圈顶点压低到 TIP_H × 厚度（内圈在这里凹下去一点，三条边就不共面），再往轮廓线外侧偏 LEAN × 厚度
+    let lean = [0, 0, 0];
+    if (tip) { lean = V.norm(V.cross(V.sub(sec.K[i], S[j + 1].C[i]), dir)); if (lean[2] * SG[i] < 0) lean = V.mul(lean, -1); }
+    const iC = () => L.map(l => V.add(C3, V.add(V.mul(dir, l), V.mul(lean, LEAN * l / (tip ? TIP_H : 1)))));
+    thick.ridge = Math.min(thick.ridge, L[1] * Math.sin(half * RAD));
     // 夹角尖的地方，相邻的 Q、K 处也要薄一些：内圈顶点必须留在辐条（延长线）靠各自壁面的一侧，
     // 否则在棱线处翻折。hit = 从壁面顶点沿它的内法向走多远会碰到辐条延长线
     const c2 = sec.to2(C3), i2 = sec.to2(iC()[0]), d2 = [i2[0] - c2[0], i2[1] - c2[1]], x2 = (p, q) => p[0] * q[1] - p[1] * q[0];
@@ -327,73 +346,83 @@ S.forEach((sec, j) => {
     const q2 = sec.to2(sec.Q[i]), nq = V.norm(V.sub(c3, sec.Q[i])), nq3 = sec.to2(V.add(sec.Q[i], nq)), K = sec.to2(sec.K[i]);
     put('Q', i, two([t, t + tb], hit(q2, [nq3[0] - q2[0], nq3[1] - q2[1]])).map(d => V.add(sec.Q[i], V.mul(nq, d))));
     const dK = sec.E ? [tk, tk + Math.min(tb, 0.25 * sec.rho)] : [t, t + tb];
-    put('K', i, two(dK, hit(K, [1, 0])).map(d => sec.to3(K[0] + d, K[1])));
-    // 第 2 圈在棱线上的顶点：螺旋段里从第 1 圈的顶点出发，朝第 1 圈外圆弧一侧的边和喉部壁面方向的平分线走（棱线两侧壁面弯得不一样、两侧贴壁层厚度也不一样，
-    // 第 1 圈的折角不再对着壁面夹角的平分线，直接沿原来的辐条延长会让过渡层的一侧压扁）
+    put('K', i, two(dK, hit(K, [1, 0])).map(d => tip ? V.add(sec.K[i], [d, 0, 0]) : sec.to3(K[0] + d, K[1])));
+    // 棱线上的第二步：螺旋段里从第一步的位置出发，朝“第一步的 Q 点方向”和喉部壁面方向的平分线走（棱线两侧壁面弯得不一样，
+    // 直接沿原来的辐条延长会让内圈的一侧压扁）
     const pC = iC();
     if (j > J0) {
-      const at = k => pts[names.indexOf(g1(j, k, i))];
-      const b = V.add(V.norm(V.sub(at('Q'), pC[0])), t2);
+      const b = V.add(V.mul(V.norm(V.sub(P1['Q' + i], pC[0])), TWEAK), t2);
       if (V.len(b) > 0.3) pC[1] = V.add(pC[0], V.mul(V.norm(b), L[1] - L[0]));
     }
     put('C', i, pC);
-    if (sec.E) put('E', i, [TBL, TBL + Math.min(TBE, tb)].map(d => j === JS ? cyl(R0, A_END - d / R0 / RAD, SG[i] * (H - d)) : [sec.E[i][0], sec.E[i][1], SG[i] * (H - d)]));
+    if (sec.E) put('E', i, [T1, T1 + Math.min(TBE, tb)].map(d => j === JS ? cyl(R0, A_END - d / R0 / RAD, SG[i] * (H - d)) : [sec.E[i][0], sec.E[i][1], SG[i] * (H - d)]));
   }
-  // 内部顶点 X 跟着第 2 圈摆：从 K 往 R 方向走 0.4（不超过 K-Q 距离的 1.2 倍），高度走 0.3
+  // 内部顶点 X 跟着内圈摆：从 K 往 R 方向走 0.4（不超过 K-Q 距离的 1.2 倍），高度走 0.3
   for (const i of [0, 1]) { names.push(g(j, 'X', i)); const k2 = sec.to2(P['K' + i]), r2 = sec.to2(P['R' + i]); pts.push(sec.to3(k2[0] + Math.min(0.4 * (r2[0] - k2[0]), 1.2 * V.dist(P['K' + i], P['Q' + i])), k2[1] + 0.3 * (r2[1] - k2[1]))); }
-  thick.min = Math.min(thick.min, t); thick.max = Math.max(thick.max, t); if (t > TBL - 1e-9) thick.full++;
-  thick.buf = [Math.min(thick.buf[0], tb), Math.max(thick.buf[1], tb)];
+  thick.min = Math.min(thick.min, t + tb); thick.max = Math.max(thick.max, t + tb); if (t + tb > TBL - 1e-9) thick.full++;
   bh.moveVertices(names, pts, true);
 });
-// 内圈的边也关联到壁面上：边的两端不在面上时，边沿着面走并保持两端各自的偏移量，于是内圈和壁面平行。
-// 第 1 圈（贴壁层的内圈）整圈都这样处理，贴壁层才等厚；
-// 第 2 圈只处理绕圆唇的两段、棱线两侧的两段、沿流向的各段（否则直线会切进圆唇、在棱线处翻折），
-// 外圆弧上其余各段保持直线（芯部的块在 D 处要留一个明显的角）
-RING.forEach((get, r) => {
-  const ie = (j, k1, i1, k2, i2, jj) => e(get(j, k1, i1), get(jj == null ? j : jj, k2, i2));
-  const outerOf = j => (j < JM ? wallIn : j < J0 ? outerLow : outerSp), tgt = {};
+// 内圈的边也关联到壁面上：边的两端不在面上时，边沿着面走并保持两端各自的偏移量。只处理绕圆唇的两段、棱线两侧的两段、
+// 沿流向的各段（否则直线会切进圆唇、在棱线处翻折），外圆弧上其余各段保持直线（芯部的块在 D 处要留一个明显的角）
+{
+  const ie = (j, k1, i1, k2, i2, jj) => e(g1(j, k1, i1), g1(jj == null ? j : jj, k2, i2));
+  const outerOf = j => (j < JM ? pipeIn : j < J0 ? outerLow : outerSp), tgt = {};
   const add = (x, ed) => { (tgt[x] = tgt[x] || []).push(ed); };
   for (let j = 0; j < n; j++) {                                                      // 封头另外处理
-    const oSec = j === 0 ? rimIn : j < JM ? wallIn : j < J0 ? outerLow : outerSp;
-    // 进口管 y=125~330 这几个截面上，棱线两侧的壁面在同一个合并面里，棱线内侧的点分不清该跟哪一侧，外圆弧一侧和沿流向碰到棱线内圈顶点的边保持直线（喉部一侧靠上面把辐条偏向喉部来区分）
-    const mixed = j >= JR && j < JM;
-    ARC.slice(1).forEach(([k, i], q) => { const atC = k === 'C' || ARC[q][0] === 'C'; if (atC ? !mixed : r === 0) add(oSec, ie(j, ARC[q][0], ARC[q][1], k, i)); });
+    const oSec = j === 0 ? rimIn : outerOf(j);
+    ARC.slice(1).forEach(([k, i], q) => { if (k === 'C' || ARC[q][0] === 'C') add(oSec, ie(j, ARC[q][0], ARC[q][1], k, i)); });
+    // 舌尖截面上的 C-K-K-C 在圆管和隔舌面的交线上，算圆管的
+    const inner = i => (j === 0 ? rimIn : j <= JT ? pipeIn : j < J0 ? tongue : throatSp[SG[i]]);
     for (const i of [0, 1]) {
-      const th = j === 0 ? rimIn : j < J0 ? wallIn : throatSp[SG[i]];
-      add(th, ie(j, 'K', i, 'C', i));
-      if (G[j].E && j > JS) add(th, ie(j, 'E', i, 'K', i));          // 出口带尽头那个截面上圆唇还没长出来，保持直线
+      add(inner(i), ie(j, 'K', i, 'C', i));
+      if (G[j].E && j > JS) add(inner(i), ie(j, 'E', i, 'K', i));    // 出口带尽头那个截面上圆唇还没长出来，保持直线
     }
-    if (!G[j].E) add(j === 0 ? rimIn : wallIn, ie(j, 'K', 0, 'K', 1));
+    if (!G[j].E) add(inner(0), ie(j, 'K', 0, 'K', 1));
     // 沿流向
     for (const i of [0, 1]) {
-      for (const k of ['C', 'Q', 'D', 'R']) if (!(k === 'C' && j >= JR - 1 && j < JM)) add(outerOf(j), ie(j, k, i, k, i, j + 1));
-      add(j < J0 ? wallIn : throatSp[SG[i]], ie(j, 'K', i, 'K', i, j + 1));
+      for (const k of ['C', 'Q', 'D', 'R']) add(outerOf(j), ie(j, k, i, k, i, j + 1));
+      add(j < JT ? pipeIn : j < J0 ? tongue : throatSp[SG[i]], ie(j, 'K', i, 'K', i, j + 1));
     }
   }
   for (const x in tgt) bh.associate(tgt[x], x, false);
-  // 封头不包边，它上面绕圆唇的内圈边是平面上的直线，会切进圆唇的轮廓：关联到圆唇的轮廓线上（同样保持两端的偏移量）；
-  // 第 1 圈在外圆弧上的各段同样关联到封头的外圆弧上。两端的顶点仍然算封头面上的，进口圆面上的同理
+  // 封头不包边，它上面绕圆唇的内圈边是平面上的直线，会切进圆唇的轮廓：关联到圆唇的轮廓线上（同样保持两端的偏移量）。
+  // 两端的顶点仍然算封头面上的，进口圆面上的同理
   for (const i of [0, 1]) bh.associate([ie(n, 'E', i, 'K', i), ie(n, 'K', i, 'C', i)], capLip[SG[i]], false);
-  if (r === 0) bh.associate(ARC.slice(1).map(([k, i], q) => ie(n, ARC[q][0], ARC[q][1], k, i)), capArc, false);
   const ends = { [portIn]: [], [capSp]: [] }, loose = [];
-  for (const k of ['E', 'K', 'C', 'Q', 'D', 'R']) for (const i of [0, 1]) { if (k !== 'E') ends[portIn].push(get(0, k, i)); ends[capSp].push(get(n, k, i)); }
+  for (const k of ['E', 'K', 'C', 'Q', 'D', 'R']) for (const i of [0, 1]) { if (k !== 'E') ends[portIn].push(g1(0, k, i)); ends[capSp].push(g1(n, k, i)); }
   for (const x in ends) bh.associate(ends[x], x, false);
   // 其余截面上的内圈顶点本身不在这些面上，去掉它们被顺带加上的关联
-  for (let j = 1; j < n; j++) for (const k of ['K', 'C', 'Q', 'D', 'R']) for (const i of [0, 1]) loose.push(get(j, k, i));
+  for (let j = 1; j < n; j++) for (const k of ['K', 'C', 'Q', 'D', 'R']) for (const i of [0, 1]) loose.push(g1(j, k, i));
   bh.unassociate(loose);
-});
+}
+
+// ---------- 上游圆管段：舌尖之前截面上没有特征，合并成一个芯块加四个 O 型块 ----------
+// 芯部 6 块并成 1 块、O 型圈 10 块并成 4 块（角点在 C、D），再沿流向并起来。被并掉的块的顶点和边都留着（复合边 / 复合面），
+// 壁面上的位置不变，下游一侧仍然和舌尖截面上的 6 + 10 块逐面对接
+{
+  const blockOf = vs => { const set = new Set(vs), r = bh.blocks((c, info) => info.verts.every(v => set.has(v))); if (r.length !== 1) throw new Error('找不到块 ' + vs.join(' ')); return r[0]; };
+  const two = (j, q, get) => [j, j + 1].flatMap(jj => q.map(([k, i]) => get(jj, k, i)));
+  const fuse = list => list.reduce((a, b) => bh.fuseBlocks(a, b));
+  const ROW = [[[['C', 0], ['K', 0], ['X', 0], ['Q', 0]], [['K', 0], ['K', 1], ['X', 1], ['X', 0]], [['K', 1], ['C', 1], ['Q', 1], ['X', 1]]],
+    [[['Q', 0], ['X', 0], ['R', 0], ['D', 0]], [['X', 0], ['X', 1], ['R', 1], ['R', 0]], [['X', 1], ['Q', 1], ['D', 1], ['R', 1]]]];
+  const WALL = ARC.concat([['K', 1], ['K', 0]]), SIDE = [[7, 8, 9], [0, 1], [2, 3, 4], [5, 6]];   // 壁面一圈的 10 段，按 C、D 分成 4 组
+  const merged = [];
+  for (let j = 0; j < JT - 1; j++) {
+    const coreB = fuse(ROW.map(row => fuse(row.map(q => blockOf(two(j, q, g1))))));
+    const ring = SIDE.map(grp => fuse(grp.map(q => { const ab = [WALL[q], WALL[(q + 1) % 10]]; return blockOf(two(j, ab, g).concat(two(j, ab, g1))); })));
+    merged.push([coreB].concat(ring));
+  }
+  for (let q = 0; q < 5; q++) fuse(merged.map(m => m[q]));
+}
 
 // ---------- 离散 ----------
 bh.setSize(SIZE);
 // 圆唇是 R≈9.5 的圆角，按 SIZE 只会分到 1 ~ 3 段。上半圈连同喉部壁面（K-C）加密到 6 段；
 // 下半圈（E-K）保持 1 段：它和出口带尽头的隔舌板是同一排单元，那里隔舌板与出口带只夹 22°，一加密就出现质量接近 0 的单元
 for (const i of [0, 1]) bh.setN(e(g(J0, 'K', i), g(J0, 'C', i)), 6);
-const v0 = g(0, 'D', 1);
-const v1 = in1(v0), v2 = in2(v1);
+const v0 = g(0, 'D', 1), v1 = in1(v0);
 bh.setN(e(v0, v1), NL);
 bh.setLaw(e(v0, v1), { type: 'geo', r: RATIO }, { parallel: true, from: v0 });
-bh.setN(e(v1, v2), NB);
-bh.setLaw(e(v1, v2), { type: 'geo', r: RB }, { parallel: true, from: v1 });
 
 const m = bh.mesh();
 const dev = bh.surfaceDeviation();
@@ -401,8 +430,7 @@ bh.print('块 ' + bh.counts().blocks + '，六面体 ' + m.hexa + '，节点 ' +
 bh.print('边界节点到关联几何面的最大距离 ' + dev.max.toExponential(2) + ' mm（' + dev.nodes + ' 个节点）');
 {
   const h = x => (x * H1 / TBL).toFixed(2);
-  bh.print('贴壁层 ' + NL + ' 层，增长率 ' + RATIO + '：外圆弧上总厚 ' + thick.min.toFixed(1) + ' ~ ' + thick.max.toFixed(1) + ' mm（' + thick.full + ' / ' + S.length + ' 个截面是满厚），第一层 ' + h(thick.min) + ' ~ ' + h(thick.max) + ' mm；棱线尖角里最薄 ' + thick.ridge.toFixed(1) + ' mm，第一层 ' + h(thick.ridge) + ' mm');
-  bh.print('过渡层 ' + NB + ' 层，增长率 ' + RB + '：顶点处厚 ' + thick.buf[0].toFixed(1) + ' ~ ' + thick.buf[1].toFixed(1) + ' mm');
+  bh.print('O 型层一圈，' + NL + ' 层，增长率 ' + RATIO + '：顶点处厚 ' + thick.min.toFixed(1) + ' ~ ' + thick.max.toFixed(1) + ' mm（' + thick.full + ' / ' + S.length + ' 个截面是满厚），第一层 ' + h(thick.min) + ' ~ ' + h(thick.max) + ' mm；棱线尖角里最薄 ' + thick.ridge.toFixed(1) + ' mm，第一层 ' + h(thick.ridge) + ' mm');
 }
 bh.exportBDF('case.bdf');
 bh.assert(m.negative === 0, '没有负体积单元');
