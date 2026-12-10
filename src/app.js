@@ -960,6 +960,9 @@
       showProgress();
     } catch (e) { console.error(e); }   // a drawing problem must not stop the script
     await nextPaint();
+    // optional: every shown step stays on screen for at least this long
+    const dwell = +$('selStepDwell').value - (performance.now() - t0);
+    if (dwell > 0) await new Promise(res => setTimeout(res, dwell));
     live.spent += performance.now() - t0;
   }
   async function runScript(code) {
