@@ -607,6 +607,20 @@
     q('#btnHelp').click();
     const helpOn = vis(q('#help .box')); q('#btnHelpClose').click();
     ok('文件页的“操作说明”', helpOn && !vis(q('#help .box')));
+    const fb = qa('[data-ribbon=file] .rb').map(b => b.textContent);
+    ok('文件页：有新建会话，没有导入几何 / 清空几何', fb.includes('新建会话') && !fb.includes('导入几何') && !fb.includes('清空几何') && !q('#btnImport') && !!q('#opImport') && !!q('#opClearGeom'), fb.join(' '));
+    let asked = 0; const cf = window.confirm;
+    window.confirm = () => { asked++; return false; };
+    qa('[data-ribbon=file] .rb').find(b => b.textContent === '新建会话').click();
+    const kept = asked === 1 && m.geom.solids.length === 1 && Object.keys(m.st.blocks).length === 2;
+    window.confirm = () => { asked++; return true; };
+    qa('[data-ribbon=file] .rb').find(b => b.textContent === '新建会话').click();
+    ok('新建会话：先确认，取消则不动，确定后清空几何 / 块 / 网格 / 分组 / 撤销 / 录制 / 回放', kept && asked === 2 && m.geom.solids.length === 0 && m.geom.surfaces.length === 0 && Object.keys(m.st.blocks).length === 0 && Object.keys(m.st.verts).length === 0 && !m.mesh
+      && m.undoStack.length === 0 && A.api.recorded.length === 0 && A.play.steps.length === 0 && q('#playbar').hidden && t('tnSolid') === '0' && t('tnBlock') === '0' && t('tnGroup') === '0' && q('#docName').textContent === '',
+      [asked, t('tnSolid'), t('tnBlock'), t('tnHex'), t('tnGroup'), A.api.recorded.length, A.play.steps.length, lastLog()].join(' '));
+    qa('[data-ribbon=file] .rb').find(b => b.textContent === '新建会话').click();
+    ok('空会话上新建不再询问', asked === 2);
+    window.confirm = cf;
     const tr = q('#triad').getContext('2d').getImageData(0, 0, q('#triad').width, q('#triad').height).data;
     let painted = 0; for (let i = 3; i < tr.length; i += 4) if (tr[i]) painted++;
     ok('右下角坐标轴已绘制', painted > 500, painted + ' px');
