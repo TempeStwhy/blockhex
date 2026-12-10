@@ -98,8 +98,8 @@ const arcPoints = (sec, C, put) => {
 const inside = sec => { sec.X = [0, 1].map(i => V.lerp(V.lerp(sec.K[i], sec.R[i], 0.36), sec.Q[i], 0.12)); };
 YS.forEach((Y, j) => {
   const outer = j > JM ? outerLow : pipeIn;
-  const sec = { to3: (a, b) => [a, Y, b], to2: p => [p[0], p[2]], walls: () => [outer, j < JR ? pipeIn : tongue] };
-  const ao = bh.closestOn(outer, [900, Y, 0]).p[0];
+  const sec = { to3: (a, b) => [a, Y, b], to2: p => [p[0], p[2]], walls: s => (j === J0 ? [cutArc, cutLip[s]] : [outer, j < JR ? pipeIn : tongue]) };   // y=0 截面取轮廓线，和脚本 10 的源面同一条规则
+  const ao = bh.closestOn(j === J0 ? cutArc : outer, [900, Y, 0]).p[0];             // y=0 截面在轮廓线上取（曲面上的最近点会偏到 y>0 一侧）
   if (Y > 330) {
     // 圆管段：左侧没有特征，C、K 也放在圆上
     const al = bh.closestOn(pipeIn, [300, Y, 0]).p[0], put = on(j === 0 ? rimIn : pipeIn);
