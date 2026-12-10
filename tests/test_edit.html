@@ -603,6 +603,61 @@
     check('E14 the follower of an edge that lost its surface is in error, not silently straight', /没有可以跟随的形状/.test(throws(() => model.edgePolyline(key(ie2), 8))) && model.edgeDraw(key(ie2), 8).pl.length === 2);
     check('E14 the mesh is refused as well', /E\d+-\d+ 的形状（平面交线）算不出来/.test(throws(() => BH.generateMesh(model, {}))), throws(() => BH.generateMesh(model, {})));
   });
+  await sec('E16 edge orthogonal to the wall', () => {
+    // a block on the plane z = 0: the edge from N(0,0,0) to a vertex moved sideways leaves along +z, then bends over
+    fresh(); bh.block([0, 0, 0], [1, 1, 1]);
+    const v0 = bh.vertexAt([0, 0, 0]), v1 = bh.vertexAt([0, 0, 1]);
+    bh.moveVertex(v1, [0.6, 0, 0.8]);
+    const E = bh.edgeBetween(v0, v1), key = BH.ekey(+v0.slice(1), +v1.slice(1));
+    check('E16 from is required', /from/.test(throws(() => bh.setEdgeShape([E], 'ortho', { depth: 0.2, normal: [0, 0, 1] }))));
+    check('E16 depth is required', /depth/.test(throws(() => bh.setEdgeShape([E], 'ortho', { from: v0, normal: [0, 0, 1] }))));
+    check('E16 no normal and a start vertex without a surface: refused', /取不到壁面法向/.test(throws(() => bh.setEdgeShape([E], 'ortho', { from: v0, depth: 0.2 }))) && !model.st.eShape[key], JSON.stringify(model.st.eShape));
+    check('E16 a straight part longer than the edge: refused', /不小于两端的距离/.test(throws(() => bh.setEdgeShape([E], 'ortho', { from: v0, depth: 1.5, normal: [0, 0, 1] }))) && !model.st.eShape[key]);
+    const r = bh.setEdgeShape([E], 'ortho', { from: v0, depth: 0.2, normal: [0, 0, -1] });   // the normal is turned towards the other end
+    const L = bh.edgeLength(E), P = model.edgePoints(+v0.slice(1), +v1.slice(1), [0.1 / L, 0.2 / L, 0.5, 1]), Q = model.edgePoints(+v1.slice(1), +v0.slice(1), [1 - 0.1 / L]);
+    check('E16 straight along the normal over depth', r.set === 1 && near(P[0], [0, 0, 0.1], 1e-4) && near(P[1], [0, 0, 0.2], 1e-4) && Math.abs(P[0][0]) < 1e-12 && near(Q[0], P[0], 1e-9), JSON.stringify(P.slice(0, 2)));
+    // Bezier of Magix3D: p1 = (0,0,0.2), p2 = p1 + (1 - 0.2) / 3 * n, p3 = (0.6,0,0.8)
+    const bez = t => [t * t * 0.6, 0, (1 - t) * (1 - t) * 0.2 + 2 * t * (1 - t) * (0.2 + 0.8 / 3) + t * t * 0.8];
+    let dmin = Infinity;
+    for (let i = 0; i <= 2000; i++) dmin = Math.min(dmin, V.dist(bez(i / 2000), P[2]));
+    check('E16 then the Bezier curve to the other end, longer than the chord', dmin < 1e-4 && near(P[3], [0.6, 0, 0.8]) && L > 1.0005 && L < 1.2, 'off the curve by ' + dmin.toExponential(2) + ', length ' + L.toFixed(4));
+    bh.setDefaultN(6);
+    const m = bh.mesh();
+    check('E16 mesh follows the edge', m.negative === 0 && [...Array(model.mesh.nn).keys()].some(i => near([model.mesh.X[3 * i], model.mesh.X[3 * i + 1], model.mesh.X[3 * i + 2]], model.edgePoints(+v0.slice(1), +v1.slice(1), [1 / 6])[0], 1e-9)), m.qmin);
+    bh.setEdgeShape([E], 'chord');
+    check('E16 back to a straight edge', !model.st.eShape[key] && !model.st.eOrt[key] && Math.abs(bh.edgeLength(E) - 1) < 1e-12, bh.edgeLength(E));
+  });
+  if (occt) await sec('E16 default normal of an orthogonal edge', async () => {
+    fresh(); await bh.importStep('bh_hollow_box.step');
+    const S = bh.surfaces({ type: 'cyl' })[0], f = model.geom.surfaces[+S.slice(1)].fit, [u, w] = BH.geomInternals.basis(f.a);
+    const p0 = V.add(f.o, V.mul(u, f.r)), p1 = V.add(f.o, V.add(V.mul(u, 0.3 * f.r), V.mul(w, 0.4 * f.r)));
+    const a = bh.vertex(p0), b = bh.vertex(p1), E = bh.edge(a, b);
+    check('E16 start vertex not on a surface: refused', /取不到壁面法向/.test(throws(() => bh.setEdgeShape([E], 'ortho', { from: a, depth: 0.2 * f.r }))));
+    bh.associate([a], S, false);
+    bh.setEdgeShape([E], 'ortho', { from: a, depth: 0.2 * f.r });
+    const L = bh.edgeLength(E), q = model.edgePoints(+a.slice(1), +b.slice(1), [0.1 * f.r / L])[0], want = V.add(f.o, V.mul(u, 0.9 * f.r));
+    check('E16 default normal: that of the surface of the start vertex, towards the other end', V.dist(q, want) < 0.01 * f.r, 'off by ' + (V.dist(q, want) / f.r).toExponential(2) + ' r');
+    const C = bh.curves()[0], c = bh.vertex(bh.curvePoint(C, 0.3)), d = bh.vertex(bh.curvePoint(C, 0.4)), onC = bh.edge(c, d);
+    bh.associate([onC], C, false);
+    check('E16 refused on an edge associated with a curve', /几何线/.test(throws(() => bh.setEdgeShape([onC], 'ortho', { from: c, depth: 1e-3, normal: [0, 0, 1] }))));
+    check('E16 not with parallel', /平行边/.test(throws(() => bh.setEdgeShape([E], 'ortho', { from: a, depth: 0.2 * f.r, parallel: true }))));
+  });
+  await sec('E15 geometric law with a first length', () => {
+    // two blocks of different lengths side by side along x: the same first length on both, each with its own ratio
+    fresh(); bh.block([0, 0, 0], [10, 1, 1]); bh.splitAt(bh.edgeAt([5, 0, 0]), [2.5, 0, 0]);
+    const a = bh.edgeAt([1, 0, 0]), b = bh.edgeAt([6, 0, 0]), v0 = bh.vertexAt([0, 0, 0]), v1 = bh.vertexAt([10, 0, 0]);
+    check('E15 bh.edgeLength', Math.abs(bh.edgeLength(a) - 2.5) < 1e-12 && Math.abs(bh.edgeLength(b) - 7.5) < 1e-12, bh.edgeLength(a) + ' ' + bh.edgeLength(b));
+    bh.setDefaultN(2); bh.setN(a, 10); bh.setN(b, 10);
+    bh.setLaw([a, b], { type: 'geo', s1: 0.1 }, { parallel: true, from: [v0, v1] });
+    const m = bh.mesh(), xs = new Set();
+    for (let i = 0; i < model.mesh.nn; i++) xs.add(+model.mesh.X[3 * i].toFixed(9));
+    const x = [...xs].sort((p, q) => p - q), ra = (x[2] - x[1]) / (x[1] - x[0]), rb = (x[19] - x[18]) / (x[20] - x[19]);
+    check('E15 first length 0.1 at both ends, 21 node planes', x.length === 21 && Math.abs(x[1] - 0.1) < 1e-9 && Math.abs(10 - x[19] - 0.1) < 1e-9 && m.negative === 0, x.length + ' planes, first ' + x[1] + ' last ' + (10 - x[19]));
+    check('E15 each edge gets its own ratio from its length', Math.abs(BH.geoRatio(10, 25) - ra) < 1e-6 && Math.abs(BH.geoRatio(10, 75) - rb) < 1e-6 && rb > ra && ra > 1, ra.toFixed(4) + ' ' + rb.toFixed(4));
+    bh.setLaw([a], { type: 'geo', s1: 1e-7 }, { parallel: true, from: v0 });
+    check('E15 a first length the edge cannot hold is an error, not another law', /公比不在/.test(throws(() => bh.mesh())), throws(() => bh.mesh()));
+    check('E15 first length must be positive', /首长必须大于 0/.test(throws(() => bh.setLaw([a], { type: 'geo', s1: 0 }))));
+  });
   if (/dump/.test(location.hash)) { const p = document.createElement('pre'); p.id = 'cfd'; p.style.display = 'none'; p.textContent = JSON.stringify(cfdDump); document.body.appendChild(p); }
 
   log(fails ? 'RESULT: ' + fails + ' FAILED' : 'RESULT: ALL PASS');

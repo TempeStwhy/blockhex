@@ -11,13 +11,27 @@
   // write, nodes to project on a free-form surface
   BH.LONG = { mesh: 20000, smooth: 400000, bdf: 50000, dev: 3000 };
 
+  // a law that needs the length of the edge (imposed first / last lengths)
+  BH.lawNeedsLength = law => !!law && (law.type === 'hyp' || (law.type === 'geo' && law.s1 > 0));
+  // ratio r of the geometric progression of n terms whose sum is lg times its first term: 1 + r + ... + r^(n-1) = lg
+  // (Magix3D EdgeMeshingPropertyGeometric::computeRaison: searched in [0.25, 4], an error outside)
+  BH.geoRatio = function (n, lg) {
+    const poly = r => Math.abs(r - 1) < 1e-12 ? n : (1 - Math.pow(r, n)) / (1 - r);
+    let lo = 0.25, hi = 4;
+    if (!(n >= 2) || !(lg >= poly(lo)) || !(lg <= poly(hi)))
+      throw new Error('等比分布：' + n + ' 段、边长是首长的 ' + (+(+lg).toPrecision(4)) + ' 倍，公比不在 0.25 ~ 4 之间，无法满足');
+    for (let it = 0; it < 100; it++) { const m = 0.5 * (lo + hi); if (poly(m) > lg) hi = m; else lo = m; }
+    return 0.5 * (lo + hi);
+  };
   // node parameters t[0..n] in [0,1], measured from the law origin
   BH.lawParams = function (law, n, L) {
     const t = new Array(n + 1);
     const type = law ? law.type : 'uni';
     const fromSizes = sz => { let s = 0; t[0] = 0; for (let i = 0; i < n; i++) { s += sz[i]; t[i + 1] = s; } for (let i = 0; i <= n; i++) t[i] /= s; t[n] = 1; };
     if (type === 'geo') {
-      const r = law.r > 0 ? law.r : 1, sz = [];
+      // with a first length s1 the ratio is not given but found from the length of the edge
+      // (Magix3D EdgeMeshingPropertyGeometric, initWithFirstEdge)
+      const r = law.s1 > 0 ? BH.geoRatio(n, L / law.s1) : law.r > 0 ? law.r : 1, sz = [];
       for (let i = 0; i < n; i++) sz.push(Math.pow(r, i));
       fromSizes(sz);
     } else if (type === 'bigeo') {
@@ -171,7 +185,7 @@
       if (!egrid.has(k)) {
         const a = Math.min(x, y), b = Math.max(x, y), n = model.N(k), law = st.eLaw[k];
         const pa = model.vp(a), pb = model.vp(b);
-        let ts = BH.lawParams(law, n, law && law.type === 'hyp' ? model.edgeLength(k) : 0);
+        let ts = BH.lawParams(law, n, BH.lawNeedsLength(law) ? model.edgeLength(k) : 0);
         if (law && law.from === b) ts = ts.map(t => 1 - t).reverse();
         const pts = model.edgePoints(a, b, ts.slice(1, n));
         const ids = [getV(a)];

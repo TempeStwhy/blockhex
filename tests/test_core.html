@@ -44,6 +44,12 @@
     // laws
     const tg = BH.lawParams({ type: 'geo', r: 2 }, 3);
     check('law geometric r=2', Math.abs(tg[1] - 1 / 7) < 1e-12 && Math.abs(tg[2] - 3 / 7) < 1e-12, tg.map(x => x.toFixed(4)).join(','));
+    // geometric law with an imposed first length: the ratio comes from the length (Magix3D initWithFirstEdge)
+    const t1 = BH.lawParams({ type: 'geo', s1: 0.1 }, 24, 39.2484236), r1 = (t1[2] - t1[1]) / t1[1];
+    check('law geometric first length 0.1, 24 segments on 39.248 -> ratio 1.2', Math.abs(t1[1] * 39.2484236 - 0.1) < 1e-9 && Math.abs(r1 - 1.2) < 1e-6 && Math.abs(BH.geoRatio(3, 7) - 2) < 1e-9, 'first ' + (t1[1] * 39.2484236).toFixed(6) + ' ratio ' + r1.toFixed(6));
+    let geoErr = '';
+    try { BH.lawParams({ type: 'geo', s1: 0.1 }, 5, 1000); } catch (err) { geoErr = err.message; }
+    check('law geometric first length impossible -> error', /公比/.test(geoErr), geoErr);
     const th = BH.lawParams({ type: 'hyp', s1: 0.01, s2: 0.05 }, 20, 1);
     check('law hyperbolic end sizes', Math.abs(th[1] - 0.01) < 2e-3 && Math.abs(1 - th[19] - 0.05) < 8e-3, 'first ' + th[1].toFixed(4) + ' last ' + (1 - th[19]).toFixed(4));
 
