@@ -473,6 +473,80 @@
     ok('界面录制的脚本重放结果一致', good && m.mesh && sum(m.mesh) === s1, s1 + ' vs ' + (m.mesh ? sum(m.mesh) : '无网格'));
     ok('回放步骤数 = 录制行数', A.play.steps.length === api.recorded.length, A.play.steps.length + ' 步');
   };
+  // a running script shows every command: BH.steppable lets the script wait, host.tick draws and reports the step
+  S.live = async function () {
+    const ok = (name, cond, info) => say((cond ? 'PASS ' : 'FAIL ') + name + '  [' + info + ']');
+    const gid = id => document.getElementById(id);
+    // 1 the rewriting of the script text
+    const names = ['split', 'mesh', 'ogrid', 'deleteBlocks'], st = c => BH.steppable(c, names);
+    const Y = c => 'bh._keep(' + c + ', await bh._yield())';
+    let c = 'const a = bh.split(e, 0.5)[0];\nbh.mesh();';
+    ok('顶层命令改成可等待', st(c) === 'const a = ' + Y('bh.split(e, 0.5)') + '[0];\n' + Y('bh.mesh()') + ';', st(c));
+    c = 'bh.deleteBlocks(bh.ogrid(b).inner);';
+    ok('嵌套的命令各自等待', st(c) === Y('bh.deleteBlocks(' + Y('bh.ogrid(b)') + '.inner)') + ';', st(c));
+    c = 'for (const e of es) { bh.split(e); }\nes.forEach(e => bh.split(e));\nes.forEach(function (e) { bh.split(e); });\nconst f = async e => bh.split(e);';
+    ok('循环和 async 函数里等待，普通回调里保持原样', st(c) === 'for (const e of es) { ' + Y('bh.split(e)') + '; }\nes.forEach(e => bh.split(e));\nes.forEach(function (e) { bh.split(e); });\nconst f = async e => ' + Y('bh.split(e)') + ';', st(c));
+    c = "bh.print('bh.split(1)', \"bh.mesh()\"); // bh.mesh()\n/* bh.mesh() */ const r = /bh.mesh(\\)[/]/.test(`bh.mesh() \\` ${x}`), q = a / b / bh.meshStats().qmin; x.bh.mesh(); bh.faceAt(p);";
+    ok('字符串、注释、正则、模板文字、查询函数不动', st(c) === c, st(c));
+    c = 'const t = `${bh.mesh()} 个`;';
+    ok('模板里的代码照常处理', st(c) === 'const t = `${' + Y('bh.mesh()') + '} 个`;', st(c));
+    c = 'const a = 1\nbh.mesh()\nconst 长度 = a / 2\nif (a)\n  bh.mesh()\nelse\n  bh.split(e)';
+    ok('不写分号、中文变量名、不带花括号的 if', st(c) === 'const a = 1\n' + Y('bh.mesh()') + '\nconst 长度 = a / 2\nif (a)\n  ' + Y('bh.mesh()') + '\nelse\n  ' + Y('bh.split(e)'), st(c));
+    ok('行数不变', st(c).split('\n').length === c.split('\n').length, st(c).split('\n').length + ' 行');
+    ok('扫描不了的文本原样返回', st('bh.mesh(;') === 'bh.mesh(;' && st("bh.mesh(); const s = 'abc") === "bh.mesh(); const s = 'abc" && st('bh.mesh(); }') === 'bh.mesh(); }', 'ok');
+
+    const rows = [];
+    let shape = true;
+    for (const name in window.BH_SCRIPTS) {
+      const src = window.BH_SCRIPTS[name], out = A.api.steppable(src), n = out.split('bh._keep(').length - 1, cmds = (src.match(/\bbh\.\w+\(/g) || []).filter(x => A.api.steppable(x + ')') !== x + ')').length;
+      let good = true;
+      try { new (Object.getPrototypeOf(async function () {}).constructor)('bh', 'V', out); } catch (e) { good = false; }
+      if (!good || !n || out.split('\n').length !== src.split('\n').length || out.split('bh._keep(').join('').split(', await bh._yield())').join('') !== src) shape = false;
+      rows.push(name.slice(0, 2) + ':' + n + '/' + cmds);
+    }
+    ok('自带脚本改写后能编译、行数不变、去掉插入的部分就是原文', shape, '可等待的命令调用 / 全部命令调用 ' + rows.join(' '));
+
+    // 2 a script whose commands are all at the top level: one refresh and one progress line per command
+    const seen = [];
+    let frames = 0, counting = true, blocked = '';
+    const ch = new MessageChannel();   // counts turns of the event loop: the page can only paint between them (timers are too coarse)
+    ch.port1.onmessage = () => { frames++; if (counting) ch.port2.postMessage(0); };
+    ch.port2.postMessage(0);
+    const mo = new MutationObserver(() => {
+      const k = /^正在执行第 (\d+) 步/.exec(gid('status').textContent);
+      if (!k || (seen.length && seen[seen.length - 1].n === +k[1])) return;
+      const d = A.play.active && A.play.diff;
+      seen.push({ n: +k[1], frames, blocks: Object.keys(m.st.blocks).length, steps: A.play.steps.length, hl: d ? d.lines.length + d.pts.length + d.quads.length : 0, busy: A.busy && document.body.classList.contains('busy') && gid('taskPanel').inert && gid('ribbon').inert && gid('btnUndo').inert && !document.querySelector('[data-view=fit]').inert && !gid('tabs').inert, mesh: !!m.mesh });
+      if (+k[1] === 4) { A.OPS.opMesh(); blocked = lastLog() + ' / 网格 ' + !!m.mesh; }
+    });
+    mo.observe(gid('status'), { childList: true, characterData: true, subtree: true });
+    const name = '01_带孔方块.js';
+    let good = await A.runScript(window.BH_SCRIPTS[name]);
+    say(seen.map(s => s.n + ':轮' + s.frames + ' 块' + s.blocks + ' 步' + s.steps + ' 高亮' + s.hl + (s.mesh ? ' 网格' : '')).join('\n'));
+    ok('每条命令一条进度提示', good && seen.map(s => s.n).join() === '1,2,3,4,5,6,7,8,9' && seen.every((s, i) => s.steps === (i ? i : s.steps)), seen.map(s => s.n).join());
+    ok('相邻两步之间脚本让出过主线程', seen.every((s, i) => !i || s.frames > seen[i - 1].frames), seen.map(s => s.frames).join());
+    ok('画面跟着命令变：建块 1 块，O 型切分 5 块，删中心块 4 块，最后有网格', seen[3].blocks === 1 && seen[4].blocks === 5 && seen[5].blocks === 4 && !seen[6].mesh && seen[7].mesh, seen.map(s => s.blocks).join());
+    ok('建块、O 型切分、关联这几步标出了改动', [3, 4, 6].every(i => seen[i].hl > 0), seen.map(s => s.hl).join());
+    ok('运行期间界面锁住，视图按钮可用', seen.every(s => s.busy), seen.map(s => +s.busy).join(''));
+    ok('运行期间的界面操作被拦住', blocked.includes('脚本正在运行') && blocked.endsWith('false'), blocked);
+    ok('结束后解锁，结果不变', !document.body.classList.contains('busy') && !gid('taskPanel').inert && !gid('ribbon').inert && !gid('btnUndo').inert && m.mesh.ne === 2000 && m.mesh.nn === 2640 && A.play.steps.length === 8 && !A.play.active, lastLog());
+    ok('完成信息里有步数和逐步显示的耗时', /共 8 步，其中逐步显示 [\d.]+ s/.test(lastLog()) && gid('status').className === '', lastLog());
+
+    // 3 commands inside an ordinary callback cannot wait: they show up together at the next command that can
+    seen.length = 0;
+    good = await A.runScript('bh.reset();\nbh.block([0, 0, 0], [1, 1, 1]);\n[1, 2, 3].forEach(k => bh.block([2 * k, 0, 0], [2 * k + 1, 1, 1]));\nbh.setDefaultN(3);\nbh.mesh();');
+    ok('回调里的命令在下一条可等待的命令处一起显示', good && seen.map(s => s.n).join() === '1,2,3,7,8' && A.play.steps.length === 7 && Object.keys(m.st.blocks).length === 4 && m.mesh.ne === 108, seen.map(s => s.n).join() + ' / ' + A.play.steps.length + ' 步 / ' + (m.mesh && m.mesh.ne));
+
+    // 4 an error: the line number is that of the script as written, the interface is unlocked again
+    good = await A.runScript('bh.reset();\nbh.block([0, 0, 0], [1, 1, 1]);\nbh.deleteBlocks(["B99"]);\nbh.mesh();');
+    ok('出错时报原脚本的行号并解锁', !good && lastLog().includes('脚本第 3 行') && !document.body.classList.contains('busy') && !gid('taskPanel').inert && !gid('ribbon').inert && !A.play.active, lastLog());
+    A.OPS.opMesh();
+    ok('出错后可以继续操作', !!m.mesh && m.mesh.ne > 0, lastLog());
+    const n0 = A.play.steps.length;
+    good = await A.runScript('bh.reset();\nbh.block([0, 0, 0], [1, 1, 1]);\nbh.mesh(;');
+    ok('语法错误照旧报错，一条命令也不执行', !good && !A.busy && A.play.steps.length === n0 && lastLog().includes('脚本出错'), lastLog());
+    mo.disconnect(); counting = false;
+  };
   // ribbon, task panel, model manager (desktop-style layout)
   S.layout = async function () {
     const ok = (name, cond, info) => say((cond ? 'PASS ' : 'FAIL ') + name + '  [' + (info === undefined ? '' : info) + ']');

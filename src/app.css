@@ -160,6 +160,9 @@ select { height: 22px; padding: 0 2px; border: 1px solid #aab5c8; background: #f
 #statusbar { display: flex; align-items: center; gap: 12px; height: 24px; padding: 0 10px; background: #e6eaf1; border-top: 1px solid #c3cbd9; flex: none; white-space: nowrap; }
 #status { overflow: hidden; text-overflow: ellipsis; }
 #status.err { color: #c92a2a; }
+#status.busy { color: #1c5fc4; font-weight: 600; }
+body.busy { cursor: progress; }
+body.busy #titlebar button, body.busy #ribbon, body.busy #tree, body.busy #filters, body.busy #taskPanel .fbody, body.busy #playbar .pbrow:first-child { opacity: .6; }
 #stCounts { color: #4d5b73; }
 
 #help { position: fixed; inset: 0; background: rgba(20,30,50,.35); display: flex; align-items: center; justify-content: center; z-index: 10; }

@@ -37,14 +37,109 @@
     '【其他】 bh.undo() bh.redo() bh.print(…) bh.assert(条件,说明)'
   ].join('\n');
 
-  // host: { loadGeometry(name, opts) async, download(name, text), print(text), reset(), changed() }
+  // ---------- stepping: let the page draw between the commands of a running script ----------
+  // A script calls its commands synchronously and synchronous code gives the browser no chance to draw, so the view
+  // would only change when the whole script is done. BH.steppable rewrites every command call
+  //     bh.cmd(…)   →   bh._keep(bh.cmd(…), await bh._yield())
+  // wherever an await is allowed (the top level of the script, loops and blocks there, async functions). The command
+  // runs first, then the host draws and waits for the paint (host.tick), then the value of the command is handed on.
+  // Calls inside ordinary callbacks (forEach, map, a plain function) cannot wait and stay as they are: they run as
+  // before and become visible at the next call that can wait. No line break is added, so the line numbers of error
+  // messages still match the script. Text that cannot be scanned safely is returned unchanged.
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  const compiles = src => { try { new AsyncFunction('bh', 'V', src); return true; } catch (e) { return false; } };
+  // keywords after which a "/" starts a regular expression, not a division
+  const EXPR_KW = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await']);
+  // [start, end) of every bh.<name>(…) call in the code of a script (not in strings, templates, comments, regular
+  // expressions); null when a literal is not closed or the brackets do not match
+  function commandCalls(code, names) {
+    const calls = [], stack = [], n = code.length, site = /bh\s*\.\s*([A-Za-z_$][\w$]*)\s*\(/y;
+    let i = 0, value = false, last = -1;   // value: the previous token ends an expression; last: index of its last character
+    const template = () => {   // from inside a template literal to its end or to the code of the next ${
+      for (; i < n; i++) {
+        const c = code[i];
+        if (c === '\\') i++;
+        else if (c === '`') { i++; value = true; return true; }
+        else if (c === '$' && code[i + 1] === '{') { i += 2; stack.push({ c: '`' }); value = false; return true; }
+      }
+      return false;
+    };
+    while (i < n) {
+      const c = code[i], d = code[i + 1];
+      if (c === ' ' || c === '\t' || c === '\n' || c === '\r') { i++; continue; }
+      if (c === '/' && d === '/') { while (i < n && code[i] !== '\n') i++; continue; }
+      if (c === '/' && d === '*') { const e = code.indexOf('*/', i + 2); if (e < 0) return null; i = e + 2; continue; }
+      const at = i;
+      if (c === '"' || c === "'") {
+        for (i++; i < n && code[i] !== c; i++) { if (code[i] === '\\') i++; else if (code[i] === '\n') return null; }
+        if (i >= n) return null;
+        i++; value = true;
+      } else if (c === '`') {
+        i++; if (!template()) return null;
+      } else if (c === '/' && !value) {
+        let cls = false;
+        for (i++; i < n && (cls || code[i] !== '/'); i++) {
+          if (code[i] === '\\') i++; else if (code[i] === '\n') return null; else if (code[i] === '[') cls = true; else if (code[i] === ']') cls = false;
+        }
+        if (i >= n) return null;
+        i++; while (i < n && /[a-z]/.test(code[i])) i++;
+        value = true;
+      } else if (/[\w$\u0080-\uffff]/.test(c)) {
+        const member = last >= 0 && code[last] === '.' && code.slice(last - 2, last + 1) !== '...';
+        site.lastIndex = i;
+        const m = /[0-9]/.test(c) || member ? null : site.exec(code);
+        if (m && names.has(m[1])) {
+          i += m[0].length; stack.push({ c: '(', call: calls.length }); calls.push([at, -1]); value = false;
+        } else {
+          const word = (/[0-9]/.test(c) ? /[\w$.]+/y : /[\w$\u0080-\uffff]+/y);
+          word.lastIndex = i; const w = word.exec(code)[0];
+          i += w.length; value = member || !EXPR_KW.has(w);
+        }
+      } else if (c === '(' || c === '[' || c === '{') {
+        stack.push({ c }); i++; value = false;
+      } else if (c === ')' || c === ']' || c === '}') {
+        const top = stack.pop();
+        if (!top) return null;
+        i++;
+        if (top.c === '`') { if (c !== '}' || !template()) return null; }
+        else {
+          if (top.c !== { ')': '(', ']': '[', '}': '{' }[c]) return null;
+          if (top.call !== undefined) calls[top.call][1] = i;
+          value = c !== '}';
+        }
+      } else { i++; value = false; }
+      last = i - 1;
+    }
+    return stack.length ? null : calls;
+  }
+  function withYields(code, calls) {
+    const ins = [];
+    for (const [s, e] of calls) ins.push([s, 'bh._keep('], [e, ', await bh._yield())']);
+    ins.sort((a, b) => b[0] - a[0]);
+    for (const [p, t] of ins) code = code.slice(0, p) + t + code.slice(p);
+    return code;
+  }
+  BH.steppable = function (code, names) {
+    const calls = commandCalls(code, names instanceof Set ? names : new Set(names));
+    if (!calls || !calls.length || !compiles(code)) return code;
+    const all = withYields(code, calls);
+    if (compiles(all)) return all;
+    // some calls sit where an await is not allowed: keep the others
+    const some = withYields(code, calls.filter(c => compiles(withYields(code, [c]))));
+    return compiles(some) ? some : code;
+  };
+
+  // host: { loadGeometry(name, opts) async, download(name, text), print(text), reset(), changed(), step(line, name), tick() async }
   BH.createScriptAPI = function (model, host) {
     host = host || {};
     const rec = [], bh = { recorded: rec };
     let depth = 0;
+    let stepping = false, undrawn = false;   // a script is running with stepping on; a command finished that the host has not drawn yet
+    const waitable = new Set();              // the synchronous commands, see BH.steppable
     const fmtArg = a => a === undefined ? 'undefined' : JSON.stringify(a);
     function push(line) { rec.push(line); if (host.changed) host.changed(); }
     function def(name, fn, isAsync) {
+      if (!isAsync) waitable.add(name);
       bh[name] = function (...args) {
         const done = v => {
           if (depth === 0) {
@@ -54,15 +149,20 @@
             if (name === 'reset') rec.length = 0;
             push(line);
             if (host.step) host.step(line, name);
+            undrawn = true;
           }
           return v;
         };
         depth++;
         let r;
         try { r = fn(...args); } finally { depth--; }
-        return r && typeof r.then === 'function' ? r.then(done) : done(r);
+        // an asynchronous command can wait for the host by itself
+        return r && typeof r.then === 'function' ? r.then(done).then(v => { const t = bh._yield(); return t ? t.then(() => v) : v; }) : done(r);
       };
     }
+    bh._keep = v => v;
+    bh._yield = () => { if (stepping && undrawn && host.tick) { undrawn = false; return host.tick(); } };
+    bh.steppable = code => BH.steppable(code, waitable);
     bh.note = text => push('// ' + text);
     bh.setRecorded = lines => { rec.length = 0; lines.forEach(l => rec.push(l)); if (host.changed) host.changed(); };
     bh.clearRecorded = () => { rec.length = 0; if (host.changed) host.changed(); };
@@ -519,9 +619,12 @@
     def('undo', () => { if (!model.undo()) throw new Error('没有可撤销的操作'); });
     def('redo', () => { if (!model.redo()) throw new Error('没有可重做的操作'); });
 
-    bh.run = async function (code) {
-      const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-      return new AsyncFunction('bh', 'V', code)(bh, V);
+    // opts.stepping: the host draws after each command (host.tick), see BH.steppable
+    bh.run = async function (code, opts) {
+      const on = !!(opts && opts.stepping && host.tick);
+      const fn = new AsyncFunction('bh', 'V', on ? bh.steppable(code) : code);
+      stepping = on; undrawn = false;
+      try { return await fn(bh, V); } finally { stepping = false; }
     };
     return bh;
   };
