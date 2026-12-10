@@ -517,6 +517,69 @@
     bh.setN([we[1]], 8);
     const g = BH.generateMesh(model, {}), ids = g.egrid.get(key(ie)), X = g.X;
     check('E14 mesh nodes of the linked edge', !!ids && ids.length === 9 && near([X[3 * ids[4]], X[3 * ids[4] + 1], X[3 * ids[4] + 2]], ip[1], 1e-9 * f.r));
+
+    // ---- no shape is replaced by another one when it cannot be computed
+    fresh(); await bh.importStep('bh_hollow_box.step');
+    const lone = bh.edge(bh.vertex(at(0, 0)), bh.vertex(at(60, 0.4))), lk = key(lone);
+    bh.associate([lone], S, false);
+    const chordPl = model.edgePolyline(lk, 8);
+    check('E14 smooth without any continuing edge: refused, the edge keeps its shape', /两端都没有同一条线上的邻边/.test(throws(() => bh.setEdgeShape([lone], 'smooth'))) && !model.st.eShape[lk] && near(model.edgePolyline(lk, 8)[4], chordPl[4], 1e-12));
+    const onC = bh.edge(bh.vertex(at(200, 0)), bh.vertex(at(230, 0)));
+    const free = bh.edge(bh.vertex(at(250, 0.2)), bh.vertex(at(280, 0.2)));
+    check('E14 shape refused on an edge without a surface', /没有关联几何面/.test(throws(() => bh.setEdgeShape([free], 'smooth'))) && /没有关联几何面/.test(throws(() => bh.setEdgeShape([free], 'section'))) && Object.keys(model.st.eShape).length === 0);
+    const circ = bh.curves({ type: 'circle' })[0];
+    bh.associate([onC], circ, false);
+    check('E14 shape refused on an edge associated with a curve', /几何线/.test(throws(() => bh.setEdgeShape([onC], 'section'))));
+    // an edge that loses what its shape needs is in error: strict everywhere, drawn straight
+    const c3 = [at(0, 0), at(50, 0.5), at(100, 0)].map(q => bh.vertex(q)), ce = [bh.edge(c3[0], c3[1]), bh.edge(c3[1], c3[2])];
+    bh.associate(ce, S, false); bh.setEdgeShape([ce[0]], 'smooth');
+    bh.unassociate([ce[1]]);
+    const msg = throws(() => model.edgePolyline(key(ce[0]), 8)), dr = model.edgeDraw(key(ce[0]), 8);
+    check('E14 smooth edge that lost its neighbour: error naming the edge, no chord in its place', /^边 E\d+-\d+ 的形状（沿面光顺）算不出来：两端都没有/.test(msg) && dr.pl.length === 2 && dr.err === msg && /算不出来/.test(throws(() => model.edgeLength(key(ce[0])))), msg);
+    bh.setEdgeShape([ce[0]], 'chord');
+    check('E14 back to the chord: computable again', model.edgeDraw(key(ce[0]), 8).err === null && model.edgePolyline(key(ce[0]), 8).length === 9);
+
+    // ---- section: the plane through the two ends and a direction, cut with the surface
+    fresh(); await bh.importStep('bh_hollow_box.step');
+    // heights inside the cylinder patch (its tessellation only has vertices on the two rims)
+    const tr = model.geom.surfaces[+S.slice(1)].tri, hs = [];
+    for (let o = 0; o < tr.length; o += 3) hs.push(V.dot(V.sub([tr[o], tr[o + 1], tr[o + 2]], f.o), f.a) / f.r);
+    const h0 = Math.min(...hs), h1 = Math.max(...hs), ha = h0 + 0.3 * (h1 - h0), hb = h0 + 0.7 * (h1 - h0);
+    const sv = [at(0, ha), at(90, ha), at(90, hb), at(200, hb)].map(q => bh.vertex(q)), se = [0, 1, 2].map(i => bh.edge(sv[i], sv[i + 1]));
+    bh.associate(se, S, false);
+    const r0 = bh.setEdgeShape(se, 'section');
+    const radial = q => { const d = V.sub(q, f.o), h = V.dot(d, f.a); return [V.len(V.sub(d, V.mul(f.a, h))) / f.r, h / f.r]; };
+    const arc = model.edgePolyline(key(se[0]), 90), gen = model.edgePolyline(key(se[1]), 20);
+    check('E14 section in a cross-section plane: the circular arc', r0.set === 3 && r0.skipped.length === 0 && arc.every(q => Math.abs(radial(q)[0] - 1) < 1e-9 && Math.abs(radial(q)[1] - ha) < 1e-6) && Math.abs(model.edgeLength(key(se[0])) / (f.r * Math.PI / 2) - 1) < 1e-3,
+      (model.edgeLength(key(se[0])) / (f.r * Math.PI / 2)).toFixed(6));
+    check('E14 section through the axis: the straight generator', gen.every(q => V.dist(q, V.lerp(gen[0], gen[20], V.dist(q, gen[0]) / V.dist(gen[0], gen[20]))) < 1e-6 * f.r));
+    const ob = model.edgePolyline(key(se[2]), 40), pn = V.norm(V.cross(V.sub(ob[40], ob[0]), model._sectionDir(key(se[2]))));
+    const steps = ob.slice(1).map((q, i) => V.dist(q, ob[i]));
+    check('E14 oblique section: planar, on the surface, evenly spaced, the short way round', ob.every(q => Math.abs(V.dot(V.sub(q, ob[0]), pn)) < 2e-3 * f.r && Math.abs(radial(q)[0] - 1) < 1e-9) && Math.max(...steps) / Math.min(...steps) < 1.05 && model.edgeLength(key(se[2])) < f.r * Math.PI,
+      (Math.max(...steps) / Math.min(...steps)).toFixed(4));
+    // a plane through the rim of the patch: the cut is the rim itself (the plane only touches the triangles there)
+    const rv = [bh.vertex(at(0, h0)), bh.vertex(at(90, h0))], re = bh.edge(rv[0], rv[1]);
+    bh.associate([re], S, false); bh.setEdgeShape([re], 'section');
+    const rim = model.edgePolyline(key(re), 30);
+    check('E14 section along the rim of the surface', rim.every(q => Math.abs(radial(q)[0] - 1) < 1e-9 && Math.abs(radial(q)[1] - h0) < 1e-6) && Math.abs(model.edgeLength(key(re)) / (f.r * Math.PI / 2) - 1) < 1e-3);
+    // a given direction; and a plane that cuts the surface in two separate lines
+    bh.setEdgeShape([se[2]], 'section', { normal: [f.a[0] + 0.3 * u[0], f.a[1] + 0.3 * u[1], f.a[2] + 0.3 * u[2]] });
+    const ob2 = model.edgePolyline(key(se[2]), 40);
+    check('E14 section with a given direction: another plane, another line', V.dist(ob2[20], ob[20]) > 1e-3 * f.r && Math.abs(V.len(model.st.eNrm[key(se[2])]) - 1) < 1e-12);
+    const before = JSON.stringify(model.st.eShape) + JSON.stringify(model.st.eNrm);
+    const m1 = throws(() => bh.setEdgeShape([se[0]], 'section', { normal: f.a }));
+    check('E14 section whose plane cuts the surface in separate lines: refused, nothing changed', /两端之间没有连通的交线/.test(m1) && JSON.stringify(model.st.eShape) + JSON.stringify(model.st.eNrm) === before, m1);
+    check('E14 section with the direction along the chord: refused', /定不出平面/.test(throws(() => bh.setEdgeShape([se[1]], 'section', { normal: V.sub(model.vp(+sv[2].slice(1)), model.vp(+sv[1].slice(1))) }))));
+    check('E14 normal only with section', /normal/.test(throws(() => bh.setEdgeShape([se[1]], 'smooth', { normal: [0, 0, 1] }))) && /normal/.test(throws(() => bh.setEdgeShape([se[1]], 'section', { normal: [0, 0, 0] }))));
+    // parallel: the edges the shape does not apply to are left alone and reported; an inner edge follows a section too
+    const half2 = q => V.add(f.o, V.mul(V.sub(q, f.o), 0.5)), iv = [bh.vertex(half2(at(0, ha))), bh.vertex(half2(at(90, ha)))];
+    bh.face([sv[0], sv[1], iv[1], iv[0]]);
+    const ie2 = bh.edgeBetween(iv[0], iv[1]), r2 = bh.setEdgeShape([se[0]], 'section', { parallel: true });
+    const wq = model.edgePoints(+sv[0].slice(1), +sv[1].slice(1), [0.5], true)[0], iq = model.edgePoints(+iv[0].slice(1), +iv[1].slice(1), [0.5], true)[0];
+    check('E14 section + parallel: the inner edge follows the wall edge', r2.set === 2 && r2.skipped.length === 0 && model.st.eShape[key(ie2)] === 'section' && near(iq, half2(wq), 1e-9 * f.r));
+    bh.setEdgeShape([se[0]], 'chord');
+    check('E14 the follower of an edge whose shape changed is in error, not silently straight', /没有可以跟随的形状/.test(throws(() => model.edgePolyline(key(ie2), 8))) && model.edgeDraw(key(ie2), 8).pl.length === 2);
+    check('E14 the mesh is refused as well', /E\d+-\d+ 的形状（平面交线）算不出来/.test(throws(() => BH.generateMesh(model, {}))), throws(() => BH.generateMesh(model, {})));
   });
   if (/dump/.test(location.hash)) { const p = document.createElement('pre'); p.id = 'cfd'; p.style.display = 'none'; p.textContent = JSON.stringify(cfdDump); document.body.appendChild(p); }
 

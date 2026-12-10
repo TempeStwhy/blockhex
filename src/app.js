@@ -152,7 +152,9 @@
   function edgeLine(k) {
     const [a, b] = parseKey(k), sig = model.vp(a).join() + ';' + model.vp(b).join() + ';' + JSON.stringify(model.st.eA[k] || 0);
     let c = lineCache.get(k);
-    if (!c || c.sig !== sig) { c = { sig, pl: model.edgePolyline(k, 24) }; lineCache.set(k, c); }
+    // an edge with a shape also depends on its neighbours: it is only kept until the next change of the model
+    const shaped = model.st.eShape && model.st.eShape[k], D = shaped ? model.derive() : null;
+    if (!c || c.sig !== sig || c.D !== D) { const r = model.edgeDraw(k, 24); c = { sig, D, pl: r.pl, err: r.err }; lineCache.set(k, c); }
     return c.pl;
   }
 
@@ -194,15 +196,15 @@
     const ep = [], ec = [], np = [], vset = new Set();
     for (const [k, e] of D.edges) {
       if (e.blocks.length && !e.blocks.some(blockVisible)) continue;
-      const pl = edgeLine(k), a = st.eA[k], c = rgb(a ? ACOL[a.t] : ACOL.none);
+      const pl = edgeLine(k), a = st.eA[k], bad = lineCache.get(k).err, c = rgb(bad ? 0xff00ff : a ? ACOL[a.t] : ACOL.none);
       PK.edges.push({ key: k, pl });
       for (let i = 0; i + 1 < pl.length; i++) { ep.push(pl[i], pl[i + 1]); ec.push(c, c); }
       vset.add(e.a); vset.add(e.b);
       if (show.en) {
         const n = model.N(k), law = st.eLaw[k];
-        let ts = BH.lawParams(law, n, law && law.type === 'hyp' ? model.edgeLength(k) : 0);
+        let ts = BH.lawParams(law, n, law && law.type === 'hyp' && !bad ? model.edgeLength(k) : 0);
         if (law && law.from === e.b) ts = ts.map(t => 1 - t).reverse();
-        if (n > 1) np.push(...model.edgePoints(e.a, e.b, ts.slice(1, n), true));
+        if (n > 1 && !bad) np.push(...model.edgePoints(e.a, e.b, ts.slice(1, n), true));
       }
     }
     if (ep.length) Gr.te.add(new THREE.LineSegments(bufGeo(ep, ec), M.te));
@@ -399,8 +401,9 @@
     if (s.type === 'tv') { const v = st.verts[s.id]; L.push('坐标 ' + pstr(v.p), '关联 ' + assocStr(v.a)); }
     else if (s.type === 'te') {
       const e = D.edges.get(s.id), law = st.eLaw[s.id];
-      L.push('长度 ' + fmt(model.edgeLength(s.id)), '段数 ' + model.N(s.id) + '（同层 ' + D.classes.get(e.cls).length + ' 条边）',
-        '分布 ' + (law ? LAWNAME[law.type] + '，起点 N' + law.from : '均匀'), '关联 ' + assocStr(st.eA[s.id]) + (st.eShape && st.eShape[s.id] === 'smooth' ? (st.eA[s.id] ? '（沿面光顺）' : model._link(e.a, e.b) ? '（跟随对边的光顺边）' : '') : ''), '所属块 ' + e.blocks.map(b => 'B' + b).join(' '));
+      const sh = st.eShape && st.eShape[s.id], shErr = sh ? model.edgeDraw(s.id, 8).err : null;
+      L.push(shErr ? '长度 算不出来' : '长度 ' + fmt(model.edgeLength(s.id)), '段数 ' + model.N(s.id) + '（同层 ' + D.classes.get(e.cls).length + ' 条边）',
+        '分布 ' + (law ? LAWNAME[law.type] + '，起点 N' + law.from : '均匀'), '关联 ' + assocStr(st.eA[s.id]), '形状 ' + (sh ? BH.EDGE_SHAPES[sh] + (st.eA[s.id] ? '' : '（跟随对边）') : st.eA[s.id] && st.eA[s.id].t === 'S' ? '弦投影（默认）' : '—') + (shErr ? '\n⚠ ' + shErr : ''), '所属块 ' + e.blocks.map(b => 'B' + b).join(' '));
     } else if (s.type === 'tf') {
       const f = D.faces.get(s.id);
       L.push('关联 ' + (st.fA[s.id] != null ? '几何面 S' + st.fA[s.id] : '无'), '所属块 ' + f.blocks.map(b => 'B' + b).join(' '), !f.blocks.length ? '二维面（不属于任何块）' : f.blocks.length === 1 ? '外表面' : '内部面');
@@ -805,8 +808,12 @@
       api.associate(nv.concat(ne, nf), t, $('ckMove').checked);
       return nv.length + ' 顶点 / ' + ne.length + ' 边 / ' + nf.length + ' 面 → ' + ({ P: '几何点 ', C: '几何线 ', S: '几何面 ' }[t[0]]) + t;
     }),
-    opEdgeSmooth: () => run('边沿面光顺', () => { api.setEdgeShape(N('te'), 'smooth', { parallel: $('ckShapePar').checked }); }),
-    opEdgeChord: () => run('边恢复弦投影', () => { api.setEdgeShape(N('te'), 'chord', { parallel: $('ckShapePar').checked }); }),
+    opEdgeShape: () => run('设置边形状', () => {
+      const mode = $('selEdgeShape').value, o = { parallel: $('ckShapePar').checked }, nt = $('inShapeNrm').value.trim();
+      if (mode === 'section' && nt) o.normal = nt.split(/[\s,]+/).map(Number);
+      const r = api.setEdgeShape(N('te'), mode, o);
+      return BH.EDGE_SHAPES[mode] + '：' + r.set + ' 条边' + (r.skipped.length ? '；' + r.skipped.length + ' 条平行边不适用，保持原样（' + r.skipped.slice(0, 6).join(' ') + (r.skipped.length > 6 ? ' …' : '') + '）' : '');
+    }),
     opUnassoc: () => run('取消关联', () => {
       const e = N('tv').concat(N('te'), N('tf'));
       if (!e.length) throw new Error('请先选择拓扑顶点、边或面');

@@ -29,8 +29,11 @@
     '【变换】 bh.translate([dx,dy,dz],[B或N]?) bh.rotate("z"或[方向],角度,[实体]?,{center}) bh.scale(k,[实体]?,中心?) bh.mirror("x"或[法向],[实体]?,平面上一点?)',
     '【关联】 bh.associate([N/E/F],目标P/C/S,移动=true) bh.unassociate([…])',
     '         bh.autoAssociate(容差,移动) bh.autoAssocVertices(容差,[N]?,移动) bh.autoAssocEdges([E]?) bh.autoAssocFaces([F]?)',
-    '         bh.setEdgeShape([E],"smooth|chord",{parallel:false})   关联到几何面的边：smooth 沿面走光顺线并在顶点处和邻边切向连续，chord 两端连线投到面上（默认）；',
-    '                 没有关联的边设成 smooth 时跟随同一个四边形面对边的光顺边（O 型内圈跟着壁面弯）；parallel 连同平行边一起设',
+    '         bh.setEdgeShape([E],"chord|smooth|section",{parallel:false,normal:[x,y,z]}) → {set,skipped}   关联到几何面的边的形状：',
+    '                 chord 两端连线投到面上（默认）；smooth 沿面走光顺线，在顶点处和同一条线上的邻边切向连续；',
+    '                 section 过两端、包含 normal 方向（默认取弦中点处的面法向）的平面和几何面的交线。',
+    '                 没有关联的边跟随同一个四边形面对边的同形状曲面边（O 型内圈跟着壁面弯）；parallel 连同平行边一起设。',
+    '                 每种形状只用它自己的算法：算不出来就报错，不会换成别的形状',
     '【离散】 bh.setDefaultN(n) bh.setN([E],n) bh.setSize(尺寸,[E]?)',
     '         bh.setLaw([E],{type:"uni|geo|bigeo|hyp|beta",r,r2,s1,s2,beta},{parallel:true,from:N}) bh.reverseLaw([E])',
     '【网格】 bh.mesh([B]?) bh.smooth(迭代) bh.clearMesh() bh.meshStats() bh.surfaceDeviation()',
@@ -574,7 +577,8 @@
     def('setEdgeShape', (es, mode, opts) => {
       const e = list(es).map(eKey);
       if (!e.length) throw new Error('请先选择边');
-      model.setEdgeShape(e, mode || 'smooth', !!(opts && opts.parallel));
+      const r = model.setEdgeShape(e, mode, { parallel: !!(opts && opts.parallel), normal: opts && opts.normal });
+      return { set: r.set, skipped: r.skipped.map(eName) };
     });
 
     def('setDefaultN', n => { model.setDefaultN(n); });
