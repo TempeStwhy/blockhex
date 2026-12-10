@@ -51,6 +51,8 @@
   // Calls inside ordinary callbacks (forEach, map, a plain function) cannot wait and stay as they are: they run as
   // before and become visible at the next call that can wait. No line break is added, so the line numbers of error
   // messages still match the script. Text that cannot be scanned safely is returned unchanged.
+  // A long operation (mesh, smooth, exportBDF, surfaceDeviation) is called there in its slicing form bh.$name, which
+  // lets the page draw and react while it runs (see drive in createScriptAPI).
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
   const compiles = src => { try { new AsyncFunction('bh', 'V', src); return true; } catch (e) { return false; } };
   // keywords after which a "/" starts a regular expression, not a division
@@ -58,7 +60,7 @@
   // [start, end) of every bh.<name>(…) call in the code of a script (not in strings, templates, comments, regular
   // expressions); null when a literal is not closed or the brackets do not match
   function commandCalls(code, names) {
-    const calls = [], stack = [], n = code.length, site = /bh\s*\.\s*([A-Za-z_$][\w$]*)\s*\(/y;
+    const calls = [], stack = [], n = code.length, site = /(bh\s*\.\s*)([A-Za-z_$][\w$]*)\s*\(/y;
     let i = 0, value = false, last = -1;   // value: the previous token ends an expression; last: index of its last character
     const template = () => {   // from inside a template literal to its end or to the code of the next ${
       for (; i < n; i++) {
@@ -93,8 +95,8 @@
         const member = last >= 0 && code[last] === '.' && code.slice(last - 2, last + 1) !== '...';
         site.lastIndex = i;
         const m = /[0-9]/.test(c) || member ? null : site.exec(code);
-        if (m && names.has(m[1])) {
-          i += m[0].length; stack.push({ c: '(', call: calls.length }); calls.push([at, -1]); value = false;
+        if (m && names.has(m[2])) {
+          i += m[0].length; stack.push({ c: '(', call: calls.length }); calls.push([at, -1, at + m[1].length, m[2]]); value = false;
         } else {
           const word = (/[0-9]/.test(c) ? /[\w$.]+/y : /[\w$\u0080-\uffff]+/y);
           word.lastIndex = i; const w = word.exec(code)[0];
@@ -117,35 +119,72 @@
     }
     return stack.length ? null : calls;
   }
-  function withYields(code, calls) {
+  // names: the commands; slow: the long operations (commands or queries), which are called in their slicing form
+  //     bh.mesh(…)              →   bh._keep(await bh.$mesh(…), await bh._yield())
+  //     bh.surfaceDeviation()   →   bh._keep(await bh.$surfaceDeviation())
+  function withYields(code, calls, names, slow) {
     const ins = [];
-    for (const [s, e] of calls) ins.push([s, 'bh._keep('], [e, ', await bh._yield())']);
+    for (const [s, e, ns, name] of calls) {
+      const sl = slow.has(name);
+      ins.push([s, sl ? 'bh._keep(await ' : 'bh._keep('], [e, names.has(name) ? ', await bh._yield())' : ')']);
+      if (sl) ins.push([ns, '$']);
+    }
     ins.sort((a, b) => b[0] - a[0]);
     for (const [p, t] of ins) code = code.slice(0, p) + t + code.slice(p);
     return code;
   }
-  BH.steppable = function (code, names) {
-    const calls = commandCalls(code, names instanceof Set ? names : new Set(names));
+  BH.steppable = function (code, names, slow) {
+    names = names instanceof Set ? names : new Set(names);
+    slow = slow instanceof Set ? slow : new Set(slow || []);
+    const calls = commandCalls(code, new Set([...names, ...slow]));
     if (!calls || !calls.length || !compiles(code)) return code;
-    const all = withYields(code, calls);
+    const all = withYields(code, calls, names, slow);
     if (compiles(all)) return all;
     // some calls sit where an await is not allowed: keep the others
-    const some = withYields(code, calls.filter(c => compiles(withYields(code, [c]))));
+    const some = withYields(code, calls.filter(c => compiles(withYields(code, [c], names, slow))), names, slow);
     return compiles(some) ? some : code;
   };
 
-  // host: { loadGeometry(name, opts) async, download(name, text), print(text), reset(), changed(), step(line, name), tick() async }
+  // host: { loadGeometry(name, opts) async, download(name, text), print(text), reset(), changed(), step(line, name), tick() async,
+  //         progress(name, {done, total, unit} | null), breathe() async }
   BH.createScriptAPI = function (model, host) {
     host = host || {};
     const rec = [], bh = { recorded: rec };
     let depth = 0;
     let stepping = false, undrawn = false;   // a script is running with stepping on; a command finished that the host has not drawn yet
     const waitable = new Set();              // the synchronous commands, see BH.steppable
+    const slow = new Set();                  // the long operations: bh.$name runs them in slices, see drive
+    // Runs a long operation (a generator, see BH.drain in mesh.js). A small job, or a host that cannot draw, gets it
+    // done at once and the result is returned as usual. A big job is run in slices of SLICE ms: between two slices
+    // the host shows how far it is (host.progress) and lets the page draw and react (host.breathe); the result
+    // then comes as a promise.
+    const SLICE = 40;
+    function drive(name, gen) {
+      let s = gen.next();
+      if (s.done) return s.value;
+      if (!s.value.big || !host.breathe) return BH.drain(gen);
+      return (async () => {
+        let t = -Infinity;
+        try {
+          for (;;) {
+            if (performance.now() - t > SLICE) {
+              if (host.progress) host.progress(name, s.value);
+              await host.breathe();
+              t = performance.now();
+            }
+            s = gen.next();
+            if (s.done) return s.value;
+          }
+        } finally { if (host.progress) host.progress(name, null); }
+      })();
+    }
     const fmtArg = a => a === undefined ? 'undefined' : JSON.stringify(a);
     function push(line) { rec.push(line); if (host.changed) host.changed(); }
-    function def(name, fn, isAsync) {
+    // steps: the command as a generator (a long operation); bh.name runs it at once, bh.$name in slices
+    function def(name, fn, isAsync, steps) {
+      if (steps) fn = (...args) => BH.drain(steps(...args));
       if (!isAsync) waitable.add(name);
-      bh[name] = function (...args) {
+      const command = call => function (...args) {
         const done = v => {
           if (depth === 0) {
             const a = args.slice();
@@ -160,14 +199,16 @@
         };
         depth++;
         let r;
-        try { r = fn(...args); } finally { depth--; }
+        try { r = call(args); } finally { depth--; }
         // an asynchronous command can wait for the host by itself
         return r && typeof r.then === 'function' ? r.then(done).then(v => { const t = bh._yield(); return t ? t.then(() => v) : v; }) : done(r);
       };
+      bh[name] = command(args => fn(...args));
+      if (steps) { slow.add(name); bh['$' + name] = command(args => drive(name, steps(...args))); }
     }
     bh._keep = v => v;
     bh._yield = () => { if (stepping && undrawn && host.tick) { undrawn = false; return host.tick(); } };
-    bh.steppable = code => BH.steppable(code, waitable);
+    bh.steppable = code => BH.steppable(code, waitable, slow);
     bh.note = text => push('// ' + text);
     bh.setRecorded = lines => { rec.length = 0; lines.forEach(l => rec.push(l)); if (host.changed) host.changed(); };
     bh.clearRecorded = () => { rec.length = 0; if (host.changed) host.changed(); };
@@ -354,14 +395,25 @@
     // largest distance between boundary mesh nodes and the surface their block face is associated with.
     // exact: every one of those surfaces was measured as the original geometry (analytic form or B-Rep);
     // false when a free-form surface could only be measured on its tessellation (no geometry kernel)
-    bh.surfaceDeviation = () => {
+    // The result is kept with the mesh it was measured on (projecting on free-form surfaces is slow), until the
+    // node positions change.
+    const devKept = new WeakMap();
+    function* deviationSteps() {
       const mesh = model.mesh;
       if (!mesh) throw new Error('请先生成网格');
-      let dev = 0, n = 0, exact = true;
+      let sig = 0;
+      for (let i = 0; i < mesh.X.length; i++) sig += mesh.X[i] * ((i % 7) + 1);
+      const kept = devKept.get(mesh);
+      if (kept && kept.sig === sig) return kept.res;
+      const analytic = s => s.fit.type === 'plane' || s.fit.type === 'cyl' || s.fit.type === 'sphere';
+      let dev = 0, n = 0, exact = true, total = 0, hard = 0;
+      for (const g of mesh.fgrid.values()) if (g.surf != null) { total += g.ids.length; if (!analytic(model.geom.surfaces[g.surf])) hard += g.ids.length; }
+      yield { done: 0, total, unit: '节点', big: hard > BH.LONG.dev };
       for (const g of mesh.fgrid.values()) {
         if (g.surf == null) continue;
         const s = model.geom.surfaces[g.surf], f = s.fit;
         if (!surfInfo(s).exact) exact = false;
+        yield { done: n, total, unit: '节点' };
         for (const id of g.ids) {
           const p = [mesh.X[3 * id], mesh.X[3 * id + 1], mesh.X[3 * id + 2]];
           let d;
@@ -373,8 +425,13 @@
           n++;
         }
       }
-      return { max: dev, nodes: n, exact };
-    };
+      const res = { max: dev, nodes: n, exact };
+      devKept.set(mesh, { sig, res });
+      return Object.assign({}, res);
+    }
+    bh.surfaceDeviation = () => Object.assign({}, BH.drain(deviationSteps()));
+    slow.add('surfaceDeviation');
+    bh.$surfaceDeviation = () => drive('surfaceDeviation', deviationSteps());
     bh.print = (...a) => { const t = a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' '); if (host.print) host.print(t); return t; };
     bh.assert = (cond, msg) => { if (!cond) throw new Error('检查未通过：' + (msg || '')); bh.print('通过：' + (msg || '')); };
     bh.help = () => BH.SCRIPT_HELP;
@@ -599,15 +656,17 @@
     });
     def('reverseLaw', es => { model.reverseLaw(list(es).map(eKey)); });
 
-    def('mesh', blocks => model.commitMesh(() => statsOf(BH.generateMesh(model, { blocks: list(blocks).map(bId) }))));
-    def('smooth', iters => model.commitMesh(() => {
+    def('mesh', null, false, blocks => model.commitMeshSteps((function* () {
+      return statsOf(yield* BH.generateMeshSteps(model, { blocks: list(blocks).map(bId) }));
+    })()));
+    def('smooth', null, false, iters => model.commitMeshSteps((function* () {
       // smooth a copy so that the snapshot of the previous step keeps its own node positions
       if (model.mesh) model.mesh = Object.assign({}, model.mesh, { X: model.mesh.X.slice() });
-      return statsOf(BH.smoothMesh(model, Math.max(1, iters | 0)));
-    }));
+      return statsOf(yield* BH.smoothMeshSteps(model, Math.max(1, iters | 0)));
+    })()));
     def('clearMesh', () => { model.commitMesh(() => { model.mesh = null; }); });
-    def('exportBDF', (name, mat) => {
-      const text = BH.exportBDF(model, mat || {});
+    def('exportBDF', null, false, function* (name, mat) {
+      const text = yield* BH.exportBDFSteps(model, mat || {});
       if (host.download) host.download(name || 'blockhex.bdf', text);
       const count = re => (text.match(re) || []).length;
       return { grid: model.mesh.nn, chexa: count(/^CHEXA/gm), cpenta: count(/^CPENTA/gm), cpyram: count(/^CPYRAM/gm), cquad4: count(/^CQUAD4/gm), bytes: text.length };

@@ -3,6 +3,9 @@
   const A = window.BHApp, m = A.model, V = BH.V, out = [];
   const prm = Object.fromEntries(location.hash.slice(1).split('&').filter(Boolean).map(s => s.split('=')));
   const pre = document.createElement('pre'); pre.id = 'out'; pre.style.display = 'none'; document.body.appendChild(pre);
+  // headless Edge runs these pages on a virtual clock, and an endless CSS animation keeps that clock running while the
+  // page waits for real work (compiling the geometry kernel): the moving bar of the status line stands still here
+  if (!prm.anim) document.head.appendChild(document.createElement('style')).textContent = '#stBusy::after { animation: none !important; }';
   const say = s => { out.push(s); pre.textContent = out.join('\n'); };
   const lastLog = () => document.getElementById('log').firstChild.textContent;
   const cv = document.getElementById('cv');
@@ -521,13 +524,16 @@
     ok('行数不变', st(c).split('\n').length === c.split('\n').length, st(c).split('\n').length + ' 行');
     ok('扫描不了的文本原样返回', st('bh.mesh(;') === 'bh.mesh(;' && st("bh.mesh(); const s = 'abc") === "bh.mesh(); const s = 'abc" && st('bh.mesh(); }') === 'bh.mesh(); }', 'ok');
 
+    const TL = src => BH.steppable(src, ['mesh', 'split'], ['mesh', 'surfaceDeviation']);
+    c = 'bh.split(e);\nconst m = bh.mesh(), d = bh . surfaceDeviation().max;\nfs.forEach(f => bh.mesh());';
+    ok('长操作改成分片执行的形式，回调里的保持原样', TL(c) === Y('bh.split(e)') + ';\nconst m = bh._keep(await bh.$mesh(), await bh._yield()), d = bh._keep(await bh . $surfaceDeviation()).max;\nfs.forEach(f => bh.mesh());', TL(c));
     const rows = [];
     let shape = true;
     for (const name in window.BH_SCRIPTS) {
       const src = window.BH_SCRIPTS[name], out = A.api.steppable(src), n = out.split('bh._keep(').length - 1, cmds = (src.match(/\bbh\.\w+\(/g) || []).filter(x => A.api.steppable(x + ')') !== x + ')').length;
       let good = true;
       try { new (Object.getPrototypeOf(async function () {}).constructor)('bh', 'V', out); } catch (e) { good = false; }
-      if (!good || !n || out.split('\n').length !== src.split('\n').length || out.split('bh._keep(').join('').split(', await bh._yield())').join('') !== src) shape = false;
+      if (!good || !n || out.split('\n').length !== src.split('\n').length || out.split('bh._keep(await bh.$surfaceDeviation())').join('bh.surfaceDeviation()').split('bh._keep(await ').join('').split('bh._keep(').join('').split(', await bh._yield())').join('').split('bh.$').join('bh.') !== src) shape = false;
       rows.push(name.slice(0, 2) + ':' + n + '/' + cmds);
     }
     ok('自带脚本改写后能编译、行数不变、去掉插入的部分就是原文', shape, '可等待的命令调用 / 全部命令调用 ' + rows.join(' '));
@@ -538,6 +544,8 @@
     const ch = new MessageChannel();   // counts turns of the event loop: the page can only paint between them (timers are too coarse)
     ch.port1.onmessage = () => { frames++; if (counting) ch.port2.postMessage(0); };
     ch.port2.postMessage(0);
+    (function fr() { frames++; if (counting) requestAnimationFrame(fr); })();   // a frame is a chance to paint as well
+    await new Promise(r => setTimeout(r, 20));   // the counter is running before the script starts
     const mo = new MutationObserver(() => {
       const k = /^正在执行第 (\d+) 步/.exec(gid('status').textContent);
       if (!k || (seen.length && seen[seen.length - 1].n === +k[1])) return;
@@ -571,6 +579,44 @@
     const n0 = A.play.steps.length;
     good = await A.runScript('bh.reset();\nbh.block([0, 0, 0], [1, 1, 1]);\nbh.mesh(;');
     ok('语法错误照旧报错，一条命令也不执行', !good && !A.busy && A.play.steps.length === n0 && lastLog().includes('脚本出错'), lastLog());
+
+    // 5 long operations run in slices: the page draws in between, the status bar shows what runs and how far it is
+    const sum = mesh => { let t = 0; for (let i = 0; i < mesh.X.length; i++) t += mesh.X[i] * ((i % 7) + 1); return mesh.nn + '/' + mesh.ne + '/' + t.toPrecision(12); };
+    const code5 = window.BH_SCRIPTS[name] + '\nbh.smooth(2);\nbh.print(JSON.stringify(bh.surfaceDeviation()));\n';
+    good = await A.runScript(code5);
+    const whole = { ok: good, sum: sum(m.mesh), out: gid('scriptOut').textContent, rec: A.api.recorded.join('\n'), bdf: A.lastDownload.text.length };
+    const texts = [];
+    let bar = 0;
+    const mo2 = new MutationObserver(() => { const t = gid('status').textContent; if (t !== texts[texts.length - 1]) texts.push(t); if (!gid('stProg').hidden) bar++; });
+    mo2.observe(gid('statusbar'), { childList: true, characterData: true, subtree: true, attributes: true });
+    const L0 = Object.assign({}, BH.LONG);
+    Object.assign(BH.LONG, { mesh: 100, smooth: 100, bdf: 100, dev: -1 });
+    good = await A.runScript(code5);
+    const has = re => texts.some(t => re.test(t));
+    say(texts.filter(t => /：|，|导入/.test(t) && t.startsWith('正在执行') || t.startsWith('已完成')).map(t => '  ' + t).join('\n'));
+    ok('分片执行的结果与一次执行完全相同', good && whole.ok && sum(m.mesh) === whole.sum && gid('scriptOut').textContent === whole.out && A.api.recorded.join('\n') === whole.rec && A.lastDownload.text.length === whole.bdf && A.play.steps.length === 9, sum(m.mesh) + ' / ' + A.play.steps.length + ' 步');
+    ok('状态栏写出正在执行的命令和进度：生成网格', has(/^正在执行第 7 步：生成网格　块 \d+ \/ 4　\d+%$/));
+    ok('导出 BDF、光顺', has(/^正在执行第 8 步：导出 BDF　\d+%$/) && has(/^正在执行第 9 步：光顺　轮 \d+ \/ 2　\d+%$/));
+    ok('命令之间的长查询：计算网格到几何面的距离', has(/^已完成 7 步，计算网格到几何面的距离　节点 \d+ \/ \d+　\d+%$/));
+    ok('读几何文件之前先写明', has(/^正在执行第 2 步：导入几何　bh_hollow_box\.step$/));
+    ok('进度条出现过，结束后收起', bar > 0 && gid('stProg').hidden && !A.busy && getComputedStyle(gid('stBusy')).display === 'none', bar + ' 次');
+    // the same from the buttons
+    texts.length = 0;
+    const und = m.undoStack.length, nst = A.play.steps.length, before = m.mesh;
+    const pm = A.OPS.opMesh(), shown = gid('status').textContent;
+    const lockedNow = !!pm && typeof pm.then === 'function' && A.busy && gid('ribbon').inert && getComputedStyle(gid('stBusy')).display !== 'none';
+    const second = A.OPS.opSmooth(), refused = lastLog();
+    const done = await pm;
+    ok('按钮触发的大网格也分片执行，期间界面锁定', lockedNow && done === true && !A.busy && !gid('ribbon').inert && /^正在生成网格　块 \d+ \/ 4　\d+%$/.test(shown), shown);
+    ok('期间的其他操作被拦住', second === false && refused.includes('正在生成网格，等它结束后再操作'), refused);
+    ok('完成后记录一步、可撤销', A.play.steps.length === nst + 1 && A.api.recorded[A.api.recorded.length - 1] === 'bh.mesh();' && m.undoStack.length === und + 1 && m.mesh !== before && m.mesh.ne === 2000 && lastLog().startsWith('生成网格：2000 个六面体'), lastLog());
+    gid('btnUndo').click();
+    ok('撤销回到之前的网格', m.mesh === before, lastLog());
+    Object.assign(BH.LONG, L0);
+    ok('小网格照旧一次完成', A.OPS.opMesh() === true && !A.busy && m.mesh.ne === 2000, lastLog());
+    const d1 = A.api.surfaceDeviation(), t1 = performance.now(), d2 = A.api.surfaceDeviation();
+    ok('同一网格的距离只算一次', JSON.stringify(d1) === JSON.stringify(d2) && d1 !== d2 && d1.nodes === 484, JSON.stringify(d2) + ' ' + (performance.now() - t1).toFixed(1) + ' ms');
+    mo2.disconnect();
     mo.disconnect(); counting = false;
   };
   // ribbon, task panel, model manager (desktop-style layout)
@@ -652,6 +698,19 @@
     ok('右下角坐标轴已绘制', painted > 500, painted + ' px');
     const r = q('#view').getBoundingClientRect(), d = q('#dock').getBoundingClientRect();
     ok('面板浮在视图左上角，不挤占视图', d.left >= r.left && d.left - r.left < 20 && q('#cv').getBoundingClientRect().width === r.width, Math.round(r.width) + ' × ' + Math.round(r.height));
+  };
+  // how alive the page is while a script runs: the longest pauses between two frames and what the status bar said then
+  // (meaningful in a visible window only, e.g. python tests/exe_check.py "auto=alive&name=<script>")
+  S.alive = async function () {
+    const name = decodeURIComponent(prm.name), st = document.getElementById('status'), gaps = [];
+    let last = performance.now(), on = true, frames = 0;
+    (function f() { const t = performance.now(); frames++; if (t - last > 250) gaps.push([Math.round(t - last), st.textContent.slice(0, 60)]); last = t; if (on) requestAnimationFrame(f); })();
+    const t0 = performance.now(), ok = await A.runScript(window.BH_SCRIPTS[name]);
+    on = false;
+    const total = performance.now() - t0, frozen = gaps.reduce((a, g) => a + g[0], 0);
+    say('ALIVE ' + name + (ok ? ' OK ' : ' FAILED ') + (total / 1000).toFixed(1) + ' s, ' + frames + ' frames, ' + gaps.length + ' pauses over 0.25 s, ' + (frozen / 1000).toFixed(1) + ' s in them, longest ' + (Math.max(0, ...gaps.map(g => g[0])) / 1000).toFixed(1) + ' s');
+    say(gaps.sort((a, b) => b[0] - a[0]).slice(0, 12).map(g => '  ' + (g[0] / 1000).toFixed(1) + ' s  ' + g[1]).join('\n'));
+    say(lastLog());
   };
   (S[prm.auto] || (async () => say('no scenario')))().catch(e => say('EXCEPTION ' + (e.stack || e))).then(() => { say('END'); A.render(); document.title = 'DONE'; });
 })();

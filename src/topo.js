@@ -62,6 +62,18 @@
         throw e;
       }
     }
+    // the same for an operation written as a generator (BH.drain or the slicing runner of the script API runs it)
+    *commitMeshSteps(gen) {
+      const entry = { st: JSON.stringify(this.st), mesh: this.mesh };
+      try {
+        const r = yield* gen;
+        if (this.mesh !== entry.mesh) { this.undoStack.push(entry); this.redoStack.length = 0; }
+        return r;
+      } catch (e) {
+        this.mesh = entry.mesh;
+        throw e;
+      }
+    }
     _swap(from, to) {
       if (!from.length) return false;
       to.push({ st: JSON.stringify(this.st), mesh: this.mesh });
