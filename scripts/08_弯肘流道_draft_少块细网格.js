@@ -1,18 +1,23 @@
 // draft.STEP，照 ICEM 的分法：沿流向只在少数几条截面特征线处切开，网格取细。
-// 和 06 的区别：
 //   · 截面只取相距足够远的截面特征线（入口处两圈相距 8~10 mm 的特征线不要），直段中间不再加截面；
 //   · 两条保留的截面线之间的壁面合并成一个几何面，里面的线（沿流向的、被跳过的截面线）随之消失；
 //   · 沿流向的块边关联到这个几何面，每条边自己按弧长均匀布点；
 //   · 尺寸按 ICEM 那套网格估计：大口一圈约 110 格、沿流向约 200 格，壁面单元约 16 mm。
-// 和 ICEM 不同的一处：ICEM 整个弯肘是一个块；这里关联到曲面的块边是"两端连线投到曲面上"，转角大了会塌，
-// 所以一段两端截面的夹角超过 MAXTURN 时，在中间加垂直于流向的截面（弯肘 75° 分成 4 个块）。
+// 和 ICEM 不同的一处：ICEM 整个弯肘是一个块；这里一段两端截面的夹角超过 MAXTURN 时，在中间加垂直于流向的截面
+// （弯肘 75° 分成 4 个块）。
+// 壁面上沿流向的块边的形状（SHAPE）：默认 smooth，边沿面走一条光顺线，在块顶点处和同一条线上的邻边切向连续，
+// O 型内圈沿流向的边跟着壁面的边一起弯；chord 是 Magix3D 的"两端连线投到曲面上"，一条流向线在每个块顶点处都
+// 拐一下；section 是过两端的平面和壁面的交线。
+// 弯肘里加出来的截面圈的形状（RING）：默认 chord，可以取 section；取 smooth 会报错（圈上的边在顶点处没有同一条
+// 线上的邻边可以定方向）。截面特征线上的圈沿特征线走，端口平面上的边和 O 型的径向边是直的，这些边没有形状可选。
 // 截面 4 个角点：圆截面放在 45° 处；压扁的截面（弯肘之后的扩散段）照 ICEM 的分块，靠弯肘内侧（上面）的两个角点往中间收，
 // 两点间距是下面两个角点的 TOP 倍，落在截面顶部的弧上；弯肘里加的截面在两端之间线性过渡。
 // 参数：SIZE 网格尺寸；MINGAP 截面线离上一条保留的截面线不到这个距离就跳过；LAYERS / GROW 贴壁层数和等比；
-//       TOP 压扁截面上面两个角点的间距比（1 = 和下面一样）；FLAT 宽高比超过它才算压扁
+//       TOP 压扁截面上面两个角点的间距比（1 = 和下面一样）；FLAT 宽高比超过它才算压扁；
+//       SHAPE 壁面上沿流向的块边的形状：'smooth' | 'section' | 'chord'；RING 弯肘里加出来的截面圈的形状：'chord' | 'section'
 bh.reset();
 await bh.importStep('draft.STEP', { deflection: 0.0001 });
-const SIZE = 16, MINGAP = 100, MAXTURN = 20, LAYERS = 10, GROW = 1.2, OGRID = 0.6, TOP = 0.5, FLAT = 1.1;
+const SIZE = 16, MINGAP = 100, MAXTURN = 20, LAYERS = 10, GROW = 1.2, OGRID = 0.6, TOP = 0.5, FLAT = 1.1, SHAPE = 'smooth', RING = 'chord';
 const q = Math.SQRT1_2, U = [1, 0, 0];
 const mid = (a, b) => V.lerp(a, b, 0.5);
 
@@ -117,12 +122,20 @@ const endA = quad(ring[0]), endB = quad(ring[n]);
 bh.associate(endA, capA, false);
 bh.associate(endB, capB, false);
 
+// ---------- 壁面上沿流向的块边的形状 ----------
+const flowE = [], ringS = [];                                                             // 壁面上沿流向的边；加出来的截面圈
+for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) flowE.push(bh.edgeBetween(ring[i][k], ring[i + 1][k]));
+S.forEach((s, i) => { if (s.on[0] === 'S') ringS.push(...ringEdges(ring[i])); });
+if (SHAPE !== 'chord') bh.setEdgeShape(flowE, SHAPE);
+
 // ---------- O 型切分（两个端口不包边），贴壁等比加密 ----------
 bh.setSize(SIZE);
 const v0 = ring[0][0], edgesAt = v => bh.edges().filter(e => e.slice(1).split('-').includes(v.slice(1)));
 const before = edgesAt(v0);
 bh.ogrid(bh.blocks(), [endA, endB], OGRID, LAYERS);
 const radial = edgesAt(v0).find(e => !before.includes(e));                              // 壁面顶点到内圈顶点的那条边
+if (SHAPE !== 'chord') bh.setEdgeShape(flowE, SHAPE, { parallel: true });                // 连同 O 型内圈沿流向的边：跟着壁面弯
+if (RING !== 'chord' && ringS.length) bh.setEdgeShape(ringS, RING);                        // 弯肘里加出来的截面圈
 bh.setLaw(radial, { type: 'geo', r: GROW }, { parallel: true, from: v0 });
 
 const m = bh.mesh();
