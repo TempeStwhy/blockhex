@@ -188,7 +188,7 @@ if not scen:
         check('exe: no test code in the embedded page', c.js('!document.getElementById("out")'))
         save_dialog(p, c)
         c.js('HTMLAnchorElement.prototype.click = function () {}')   # the exports of the scripts must not open the save dialog
-        for name, want in (('01_带孔方块.js', [2640, 2000]), ('04_pipetee.js', [12110, 10846])):
+        for name, want in (('01_带孔方块.js', [2640, 2000]), ('04_pipetee.js', [20195, 18228])):
             r = c.js('(async () => { const A = BHApp, code = BH_SCRIPTS[%s]; const ok = await A.runScript(code);'
                      ' return [ok, A.model.mesh ? A.model.mesh.nn : 0, A.model.mesh ? A.model.mesh.ne : 0, A.model.mesh ? A.model.mesh.nneg : -1, document.getElementById("status").textContent]; })()' % json.dumps(name))
             check('exe: script ' + name, r[0] is True and r[1:3] == want and r[3] == 0, r)
