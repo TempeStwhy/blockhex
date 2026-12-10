@@ -193,24 +193,33 @@
     A.OPS.opMesh(); ok('读回后网格一致', m.mesh && m.mesh.ne === ne, m.mesh && m.mesh.ne + ' vs ' + ne);
     {
       // edge shape buttons: a boundary edge associated with a surface becomes smooth (with its parallel edges), then back
-      const se = m.boundary().edges[0], cyl = m.geom.surfaces.find(q => q.fit.type === 'cyl'), ne0 = m.mesh && m.mesh.ne;
+      // a free edge between two points of a cylinder patch, associated with it
+      const cyl = m.geom.surfaces.find(q => q.fit.type === 'cyl'), ne0 = m.mesh && m.mesh.ne;
+      const triC = o => BH.surfProject(cyl, [0, 1, 2].map(d => (cyl.tri[o + d] + cyl.tri[o + 3 + d] + cyl.tri[o + 6 + d]) / 3));
+      const nt = cyl ? cyl.tri.length / 9 : 0, en = cyl && A.api.edge(A.api.vertex(triC(0)), A.api.vertex(triC(9 * Math.floor(nt / 5)))), se = en && en.slice(1).replace('-', '_');
       if (se && cyl) {
         A.api.associate('E' + se.replace('_', '-'), 'S' + cyl.id, false);
         document.getElementById('ckShapePar').checked = true;
-        pick([{ type: 'te', id: se }]); A.OPS.opEdgeSmooth();
+        document.getElementById('selEdgeShape').value = 'section';
+        pick([{ type: 'te', id: se }]); A.OPS.opEdgeShape();
         const nsm = Object.keys(m.st.eShape).length;
-        ok('边光顺（平行边同步）', m.st.eShape[se] === 'smooth' && nsm > 1 && !!m.edgeTangents(se) && !lastLog().includes('错误'), nsm + ' 条');
-        A.OPS.opMesh(); ok('光顺后网格可生成', m.mesh && m.mesh.ne === ne0, m.mesh && m.mesh.ne + ' / ' + m.mesh.nneg);
+        ok('边形状：平面交线（平行边同步）', m.st.eShape[se] === 'section' && nsm >= 1 && m.edgePolyline(se, 8).length === 9 && /平面交线：\d+ 条边/.test(lastLog()));
+        A.OPS.opMesh(); ok('设了形状后网格可生成', m.mesh && m.mesh.ne === ne0, m.mesh && m.mesh.ne + ' / ' + m.mesh.nneg);
         const sess2 = JSON.stringify(Object.assign(m.toJSON(), { hidden: [] }));
-        pick([{ type: 'te', id: se }]); A.OPS.opEdgeChord();
+        document.getElementById('selEdgeShape').value = 'smooth';
+        const errs0 = document.querySelectorAll('#log .err').length;
+        pick([{ type: 'te', id: se }]); A.OPS.opEdgeShape();
+        ok('边形状：光顺算不出来时报错并保持原样', document.querySelectorAll('#log .err').length === errs0 + 1 && m.st.eShape[se] === 'section' && /算不出来|不能设成/.test(lastLog()));
+        document.getElementById('selEdgeShape').value = 'chord';
+        pick([{ type: 'te', id: se }]); A.OPS.opEdgeShape();
         ok('边恢复默认', Object.keys(m.st.eShape).length === 0 && m.edgeTangents(se) === null);
         await A.loadSession(sess2); ok('会话带回边的形状', Object.keys(m.st.eShape).length === nsm);
-        pick([{ type: 'te', id: se }]); A.OPS.opEdgeChord(); A.api.unassociate('E' + se.replace('_', '-')); A.OPS.opMesh();
+        pick([{ type: 'te', id: se }]); A.OPS.opEdgeShape(); A.api.deleteEntities([en]); A.OPS.opMesh();
       } else ok('边光顺：有边界边和圆柱面', false);
     }
     pick([{ type: 'tf', id: m.boundary().faces[0] }]); A.OPS.opUnassoc(); ok('取消关联', !lastLog().includes('错误'));
     A.OPS.opClearGeom(); ok('清空几何', m.geom.surfaces.length === 0);
-    say('errors in log: ' + document.querySelectorAll('#log .err').length + ' (预期 1：退化合并被拒绝)');
+    say('errors in log: ' + document.querySelectorAll('#log .err').length + ' (预期 2：退化合并被拒绝、光顺算不出来)');
   };
   S.nav = async function () {
     const ok = (name, cond, info) => say((cond ? 'PASS ' : 'FAIL ') + name + '  [' + (info === undefined ? lastLog() : info) + ']');

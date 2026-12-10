@@ -19,9 +19,10 @@
   const loopOf = l4 => l4.filter((v, i) => v !== l4[(i + 3) % 4]);
   const fkey4 = l4 => fkey(loopOf(l4));
   BH.ekey = ekey; BH.fkey = fkey; BH.parseKey = parseKey;
+  BH.EDGE_SHAPES = { chord: '弦投影', smooth: '沿面光顺', section: '平面交线' };
 
   function emptyState() {
-    return { verts: {}, blocks: {}, eN: {}, eLaw: {}, eA: {}, fA: {}, nv: 1, nb: 1, defN: 10, f2: {}, fe: {}, nf: 1, grp: {}, chain: {}, tile: {}, eShape: {} };
+    return { verts: {}, blocks: {}, eN: {}, eLaw: {}, eA: {}, fA: {}, nv: 1, nb: 1, defN: 10, f2: {}, fe: {}, nf: 1, grp: {}, chain: {}, tile: {}, eShape: {}, eNrm: {} };
   }
   BH.emptyState = emptyState;
 
@@ -155,7 +156,7 @@
       for (const k in st.chain || {}) if (!D.lE.has(k)) { delete st.chain[k]; stale = true; }
       if (stale) { this._d = null; D = this.derive(); }
       for (const id in st.verts) if (!D.used.has(+id) && !st.verts[id].free) delete st.verts[id];
-      for (const m of [st.eN, st.eLaw, st.eA, st.eShape || {}]) for (const k in m) if (!D.edges.has(k)) delete m[k];
+      for (const m of [st.eN, st.eLaw, st.eA, st.eShape || {}, st.eNrm || {}]) for (const k in m) if (!D.edges.has(k)) delete m[k];
       for (const k in st.fA) if (!D.faces.has(k)) delete st.fA[k];
       for (const n in st.grp || {}) {
         const g = st.grp[n];
@@ -196,9 +197,12 @@
 
     // points of an edge at parameters ts (0 = pa, 1 = pb), following its association
     // approx = true: free-form geometry is followed on its tessellation only (display, picking, lengths)
-    // tan = { ta, tb } (unit vectors, both pointing the pa -> pb way; either may be null): on a surface the edge then
-    // follows a cubic through its two ends with these end directions instead of the chord (see edgeTangents)
-    edgeShape(pa, pb, a, ts, approx, tan) {
+    // shape, for an edge associated with a surface (see the edge shapes below):
+    //   null          the chord projected on the surface (Magix3D, the default)
+    //   { ta, tb }    'smooth': unit end directions, both pointing the pa -> pb way; one of them may be null (free end)
+    //   { n }         'section': the plane through the two ends that contains the direction n
+    // A shape that cannot be computed throws: it is never replaced by another one.
+    edgeShape(pa, pb, a, ts, approx, shape) {
       const geom = this.geom;
       if (a && a.t === 'C') {
         const c = geom.curves[a.id];
@@ -212,19 +216,21 @@
         const s = geom.surfaces[a.id];
         const qa = BH.surfProject(s, pa, approx), qb = BH.surfProject(s, pb, approx);
         const oa = V.sub(pa, qa), ob = V.sub(pb, qb);
-        let m = Math.max(40, 4 * ts.length);
-        const poly = [], cum = [0], base = tan ? this._hermite(s, pa, pb, tan) : t => V.lerp(pa, pb, t);
-        for (let i = 0; i <= m; i++) poly.push(BH.surfProject(s, base(i / m), true));   // only measures the arc length
-        if (tan) {
-          // where the guide is still too far from the surface its projection jumps: halve those steps on the surface itself
-          const lim = 2.5 * poly.reduce((l, p, i) => i ? l + V.dist(poly[i - 1], p) : 0, 0) / m;
-          for (let i = 1, budget = 4 * m; i < poly.length && budget > 0; i++) {
-            if (!(V.dist(poly[i - 1], poly[i]) > lim)) continue;
-            poly.splice(i, 0, BH.surfProject(s, V.lerp(poly[i - 1], poly[i], 0.5), true));
-            budget--; i--;
+        // the line on the tessellation; it only measures the arc length
+        let poly;
+        if (shape && shape.n) poly = this._section(s, pa, pb, shape.n);
+        else {
+          const m = Math.max(40, 4 * ts.length), base = shape ? this._hermite(pa, pb, shape) : t => V.lerp(pa, pb, t);
+          poly = [];
+          for (let i = 0; i <= m; i++) poly.push(BH.surfProject(s, base(i / m), true));
+          if (shape) {
+            // the guide has to stay close enough to the surface for its projection to be one continuous line
+            let len = 0;
+            for (let i = 1; i <= m; i++) len += V.dist(poly[i - 1], poly[i]);
+            for (let i = 1; i <= m; i++) if (V.dist(poly[i - 1], poly[i]) > 2.5 * len / m) throw new Error('引导线离几何面太远，投到面上不是一条连续的线（两端之间转得太多，或者顶点不在这个面上）');
           }
-          m = poly.length - 1;
         }
+        const m = poly.length - 1, cum = [0];
         for (let i = 1; i <= m; i++) cum.push(cum[i - 1] + V.dist(poly[i - 1], poly[i]));
         const L = cum[m];
         return ts.map(t => {
@@ -240,25 +246,34 @@
       return ts.map(t => V.lerp(pa, pb, t));
     }
 
+    // strict: throws when the shape of the edge cannot be computed (see edgeDraw for drawing)
     edgePolyline(key, nseg) {
-      const [a, b] = parseKey(key), ts = [];
-      const as = this.st.eA[key];
-      const n = as || this._link(a, b) ? (nseg || 24) : 1;
+      const [a, b] = parseKey(key), ts = [], st = this.st;
+      const n = st.eA[key] || (st.eShape && st.eShape[key]) ? (nseg || 24) : 1;
       for (let i = 0; i <= n; i++) ts.push(i / n);
       return this.edgePoints(a, b, ts, true);
     }
+    // for drawing only: an edge whose shape cannot be computed is drawn straight and the reason is returned in err
+    edgeDraw(key, nseg) {
+      try { return { pl: this.edgePolyline(key, nseg), err: null }; } catch (e) { const [a, b] = parseKey(key); return { pl: [this.vp(a).slice(), this.vp(b).slice()], err: e.message }; }
+    }
 
-    // ---------- smooth edges on surfaces (BlockHex addition; Magix3D only has the projected chord) ----------
-    // cubic guide of a smooth edge: Hermite curve through pa and pb with the end directions of tan
-    _hermite(s, pa, pb, tan) {
-      const d = V.sub(pb, pa), L = V.len(d);
-      let ta = tan.ta, tb = tan.tb;
-      if (!ta && !tb) return t => V.lerp(pa, pb, t);
+    // ---------- edge shapes (BlockHex addition; Magix3D only has the projected chord) ----------
+    // st.eShape[edge] = 'smooth' | 'section'; no entry = the projected chord. The shapes apply to an edge associated with a
+    // surface; an edge with no association that is given a shape follows the surface edge of the same shape on the
+    // opposite side of one of its quadrangular faces (_link). Each shape is computed by its own method only: when that
+    // is not possible the edge is in error (the mesh is refused, the edge is drawn straight and reported), no other
+    // method is tried in its place.
+
+    // 'smooth': cubic guide, Hermite curve through pa and pb with the end directions of tan
+    _hermite(pa, pb, tan) {
+      const d = V.sub(pb, pa), L = V.len(d), ta = tan.ta, tb = tan.tb;
+      if (!ta && !tb) throw new Error('两端都没有同一条线上的邻边，定不出端点方向');
       // a circular arc is reproduced when the end tangents have the length chord / cos^2(turn / 4)
       const turn = ta && tb ? Math.acos(Math.max(-1, Math.min(1, V.dot(ta, tb)))) : 0;
       const k = L / Math.pow(Math.cos(Math.min(turn, 2.6) / 4), 2);
       let Ta = ta ? V.mul(ta, k) : null, Tb = tb ? V.mul(tb, k) : null;
-      // free end: the end condition of a parabola
+      // one free end: the end condition of a parabola
       if (!Ta) Ta = V.sub(V.mul(d, 1.5), V.mul(Tb, 0.5));
       if (!Tb) Tb = V.sub(V.mul(d, 1.5), V.mul(Ta, 0.5));
       return t => {
@@ -281,8 +296,8 @@
       }
       return best;
     }
-    // end directions of a smooth edge (st.eShape = 'smooth') associated with a surface, both pointing from its first vertex to its
-    // second one; null for any other edge. At an end the direction comes from the edge that continues it there:
+    // end directions of a 'smooth' edge associated with a surface, both pointing from its first vertex to its second
+    // one; null for any other edge. At an end the direction comes from the edge that continues it there:
     //   that edge is smooth too  -> the two share the direction given by the 3 vertices (weights for unequal lengths)
     //   otherwise                -> the direction in which that edge arrives, so the line has no kink at the vertex
     // and it is laid in the surface. No continuing edge: the end is free.
@@ -303,7 +318,7 @@
           if (!(l1 > 0)) return null;
           t = V.add(V.mul(d1, l2 / l1), V.mul(d2, l1 / l2));
         } else {
-          t = V.sub(pv, this.edgeShape(pv, pw, st.eA[c.key], [0.04], true)[0]);
+          t = V.sub(pv, this.edgePoints(v, c.w, [0.04], true)[0]);
         }
         if (!(V.len(t) > 0)) return null;
         t = V.norm(t);
@@ -317,15 +332,119 @@
       D.tan.set(key, r);
       return r;
     }
+
+    // 'section': direction that, with the two ends, defines the cutting plane of the edge: the one given with the
+    // shape (st.eNrm), else the normal of the surface at the point nearest to the middle of the chord
+    _sectionDir(key) {
+      const st = this.st, [x, y] = parseKey(key);
+      if (st.eNrm && st.eNrm[key]) return st.eNrm[key];
+      const s = this.geom.surfaces[st.eA[key].id], c = BH.surfClosest(s, V.lerp(this.vp(x), this.vp(y), 0.5)), t = s.tri, o = c.t * 9;
+      if (c.t < 0) throw new Error('几何面没有三角片，取不到法向');
+      const n = V.cross([t[o + 3] - t[o], t[o + 4] - t[o + 1], t[o + 5] - t[o + 2]], [t[o + 6] - t[o], t[o + 7] - t[o + 1], t[o + 8] - t[o + 2]]);
+      if (!(V.len(n) > 0)) throw new Error('弦中点处的几何面法向取不到（退化三角片）');
+      return V.norm(n);
+    }
+    // 'section': the line in which the plane through pa and pb containing the direction n cuts the surface, from pa to
+    // pb, as a polyline on the tessellation. Of the two ways round a closed cut the shorter one is taken.
+    _section(s, pa, pb, n) {
+      const A = BH.surfProject(s, pa, true), B = BH.surfProject(s, pb, true), d = V.sub(B, A), L = V.len(d);
+      let N = V.cross(d, n);
+      if (!(L > 0) || !(V.len(N) > 1e-6 * L * V.len(n))) throw new Error('给定的方向和两端连线平行，定不出平面');
+      N = V.norm(N);
+      if (!s._sec) s._sec = new Map();
+      const ck = [A, B, N].map(p => p.map(x => x.toPrecision(12)).join()).join(';');
+      if (s._sec.has(ck)) return s._sec.get(ck);
+      const t = s.tri, tol = 1e-6 * (V.dist(s.bbox[0], s.bbox[1]) || 1), P = [], cells = new Map(), adj = [];
+      // crossing points of the plane with the sides of the triangles; points nearer than tol are one (the tessellations
+      // of two faces of a composite surface meet along their common edge within the tolerance of the model)
+      const node = p => {
+        const c = p.map(x => Math.floor(x / tol));
+        for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) {
+          const l = cells.get((c[0] + i) + ',' + (c[1] + j) + ',' + (c[2] + k));
+          if (l) for (const q of l) if (V.dist(P[q], p) <= tol) return q;
+        }
+        const id = P.push(p) - 1, key = c.join();
+        if (!cells.has(key)) cells.set(key, []);
+        cells.get(key).push(id); adj.push([]);
+        return id;
+      };
+      const segs = [];
+      // a vertex within tol of the plane is on it: the cut then passes through that vertex, and a side with both
+      // ends on the plane is part of the cut (a plane that touches the surface along its border)
+      const seen = new Set();
+      const link = (p, q) => {
+        const a = node(p), b = node(q), sk = a < b ? a + '_' + b : b + '_' + a;
+        if (a === b || seen.has(sk)) return;                       // a side in the plane comes from both its triangles
+        seen.add(sk);
+        const l = V.dist(P[a], P[b]);
+        adj[a].push([b, l]); adj[b].push([a, l]); segs.push([a, b]);
+      };
+      for (let o = 0; o < t.length; o += 9) {
+        const v = [[t[o], t[o + 1], t[o + 2]], [t[o + 3], t[o + 4], t[o + 5]], [t[o + 6], t[o + 7], t[o + 8]]], h = v.map(p => V.dot(V.sub(p, A), N));
+        const sg = h.map(x => x > tol ? 1 : x < -tol ? -1 : 0), zero = [0, 1, 2].filter(i => sg[i] === 0);
+        if (zero.length >= 2) { for (let i = 0; i < zero.length; i++) for (let k = i + 1; k < zero.length; k++) link(v[zero[i]], v[zero[k]]); continue; }
+        const cut = zero.map(i => v[i]);
+        for (let i = 0; i < 3; i++) {
+          const k = (i + 1) % 3;
+          if (sg[i] * sg[k] >= 0) continue;
+          // same point from both triangles of a side: always interpolate from the same end
+          const sw = v[i][0] > v[k][0] || (v[i][0] === v[k][0] && (v[i][1] > v[k][1] || (v[i][1] === v[k][1] && v[i][2] > v[k][2])));
+          const p0 = sw ? v[k] : v[i], p1 = sw ? v[i] : v[k], h0 = sw ? h[k] : h[i], h1 = sw ? h[i] : h[k];
+          cut.push(V.lerp(p0, p1, h0 / (h0 - h1)));
+        }
+        if (cut.length === 2) link(cut[0], cut[1]);
+      }
+      if (!segs.length) throw new Error('平面和几何面没有交线');
+      // the ends: each lies on the cut, on the segment nearest to it
+      const onCut = (p, name) => {
+        let best = -1, bd = Infinity, bq = null;
+        for (let i = 0; i < segs.length; i++) {
+          const a = P[segs[i][0]], e = V.sub(P[segs[i][1]], a), l2 = V.dot(e, e), u = l2 > 0 ? Math.max(0, Math.min(1, V.dot(V.sub(p, a), e) / l2)) : 0, q = V.add(a, V.mul(e, u)), dd = V.dist(p, q);
+          if (dd < bd) { bd = dd; best = i; bq = q; }
+        }
+        if (bd > Math.max(100 * tol, 1e-3 * L)) throw new Error(name + '端不在平面和几何面的交线上（离交线 ' + bd.toPrecision(3) + '）');
+        const id = P.push(bq) - 1;
+        adj.push([]);
+        for (const e of segs[best]) { const l = V.dist(P[e], bq); adj[id].push([e, l]); adj[e].push([id, l]); }
+        return { id, seg: best };
+      };
+      const sa = onCut(A, '起'), sb = onCut(B, '末');
+      if (sa.seg === sb.seg) { const l = V.dist(P[sa.id], P[sb.id]); adj[sa.id].push([sb.id, l]); adj[sb.id].push([sa.id, l]); }
+      // shortest way along the cut (binary heap)
+      const dist = new Float64Array(P.length).fill(Infinity), prev = new Int32Array(P.length).fill(-1), heap = [[0, sa.id]];
+      dist[sa.id] = 0;
+      const up = i => { while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+      const down = i => { for (;;) { let m = i; const l = 2 * i + 1, r = l + 1; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } };
+      while (heap.length) {
+        const top = heap[0], last = heap.pop();
+        if (heap.length) { heap[0] = last; down(0); }
+        const [du, u] = top;
+        if (du > dist[u]) continue;
+        if (u === sb.id) break;
+        for (const [w, l] of adj[u]) if (du + l < dist[w]) { dist[w] = du + l; prev[w] = u; heap.push([du + l, w]); up(heap.length - 1); }
+      }
+      if (!(dist[sb.id] < Infinity)) throw new Error('两端之间没有连通的交线（平面把几何面切成了不相连的几段）');
+      const path = [];
+      for (let u = sb.id; u >= 0; u = prev[u]) path.push(P[u]);
+      path.reverse();
+      const poly = path.filter((p, i) => !i || V.dist(p, path[i - 1]) > 0);
+      if (s._sec.size > 400) s._sec.clear();
+      s._sec.set(ck, poly);
+      return poly;
+    }
+
     // points of the edge between vertices x and y at parameters ts (0 = x), whatever the order of x and y
     edgePoints(x, y, ts, approx) {
-      const k = ekey(x, y), tan = this.edgeTangents(k), px = this.vp(x), py = this.vp(y);
-      const ref = tan ? null : this._link(x, y);
-      if (ref) {
-        // linked shape: the bulge of the reference edge over its chord, turned and scaled from that chord onto this one
-        const P = this.vp(ref[0]), Q = this.vp(ref[1]), W = this.edgePoints(ref[0], ref[1], ts, approx);
-        const u = V.sub(Q, P), v = V.sub(py, px), lu = V.len(u), lv = V.len(v);
-        if (lu > 0 && lv > 0) {
+      const st = this.st, k = ekey(x, y), mode = st.eShape && st.eShape[k], px = this.vp(x), py = this.vp(y), a = st.eA[k];
+      if (!mode) return this.edgeShape(px, py, a, ts, approx);
+      try {
+        if (!a) {
+          // linked shape: the bulge of the reference edge over its chord, turned and scaled from that chord onto this one
+          const ref = this._link(x, y);
+          if (!ref) throw new Error('这条边没有关联几何面，同一个四边形面的对边也不是同一种形状的曲面边，没有可以跟随的形状');
+          const P = this.vp(ref[0]), Q = this.vp(ref[1]), W = this.edgePoints(ref[0], ref[1], ts, approx);
+          const u = V.sub(Q, P), v = V.sub(py, px), lu = V.len(u), lv = V.len(v);
+          if (!(lu > 0 && lv > 0)) throw new Error('这条边或它跟随的对边长度为 0');
           const sc = lv / lu, ax = V.cross(u, v), sn = V.len(ax) / (lu * lv), cs = V.dot(u, v) / (lu * lv), kx = sn > 1e-12 ? V.norm(ax) : null;
           return ts.map((t, i) => {
             let d = V.sub(W[i], V.lerp(P, Q, t));
@@ -333,15 +452,24 @@
             return V.add(V.lerp(px, py, t), V.mul(d, sc));
           });
         }
+        if (a.t !== 'S') throw new Error('形状只对关联到几何面的边有效，这条边关联的是几何' + (a.t === 'C' ? '线' : '点'));
+        if (mode === 'section') return this.edgeShape(px, py, a, ts, approx, { n: this._sectionDir(k) });
+        if (mode !== 'smooth') throw new Error('不认识的形状 ' + mode);
+        const tan = this.edgeTangents(k);
+        return this.edgeShape(px, py, a, ts, approx, x < y ? tan : { ta: tan.tb ? V.mul(tan.tb, -1) : null, tb: tan.ta ? V.mul(tan.ta, -1) : null });
+      } catch (e) {
+        if (e.bhEdge) throw e;
+        const err = new Error('边 E' + Math.min(x, y) + '-' + Math.max(x, y) + ' 的形状（' + (BH.EDGE_SHAPES[mode] || mode) + '）算不出来：' + e.message);
+        err.bhEdge = k;
+        throw err;
       }
-      if (!tan || x < y) return this.edgeShape(px, py, this.st.eA[k], ts, approx, tan);
-      return this.edgeShape(px, py, this.st.eA[k], ts, approx, { ta: tan.tb ? V.mul(tan.tb, -1) : null, tb: tan.ta ? V.mul(tan.ta, -1) : null });
     }
-    // a smooth edge with no association follows the smooth surface edge on the opposite side of one of its quadrangular
-    // faces (the inner edges of an O-grid follow the wall): returns that edge as [vertex facing x, vertex facing y]
+    // an edge with a shape but no association follows the surface edge of the same shape on the opposite side of one
+    // of its quadrangular faces (the inner edges of an O-grid follow the wall): returns that edge as
+    // [vertex facing x, vertex facing y], null when there is none
     _link(x, y) {
-      const st = this.st, k = ekey(x, y);
-      if (!st.eShape || st.eShape[k] !== 'smooth' || st.eA[k]) return null;
+      const st = this.st, k = ekey(x, y), mode = st.eShape && st.eShape[k];
+      if (!mode || st.eA[k]) return null;
       const D = this.derive();
       if (!D.link) D.link = new Map();
       if (!D.link.has(k)) {
@@ -353,24 +481,55 @@
           const nb = loop[(i + 1) % 4] === b, P = loop[(i + (nb ? 3 : 1)) % 4], Q = loop[(i + 2) % 4];
           if (loop[(i + (nb ? 1 : 3)) % 4] !== b) continue;
           const ok = ekey(P, Q);
-          if (st.eShape[ok] === 'smooth' && st.eA[ok] && st.eA[ok].t === 'S') { r = [P, Q]; break; }
+          if (st.eShape[ok] === mode && st.eA[ok] && st.eA[ok].t === 'S') { r = [P, Q]; break; }
         }
         D.link.set(k, r);
       }
       const r = D.link.get(k);
       return r && (x < y ? r : [r[1], r[0]]);
     }
-    // mode 'smooth' | 'chord' (Magix3D behaviour, the default); parallel: also the topologically parallel edges (same sheet),
-    // which is how the inner edges of an O-grid get to follow the wall (see _link)
-    setEdgeShape(keys, mode, parallel) {
-      if (mode !== 'smooth' && mode !== 'chord') throw new Error('边的形状只能是 smooth（光顺）或 chord（弦投影）');
-      const D = this.derive();
-      const all = parallel ? [...new Set(keys.flatMap(k => D.classes.get(D.edges.get(k).cls)))] : keys;
-      return this.commit('设置边形状', () => {
-        const st = this.st;
+    // mode: 'chord' (Magix3D, the default) | 'smooth' | 'section'. opts.parallel: also the topologically parallel edges
+    // (same sheet), which is how the inner edges of an O-grid get to follow the wall; opts.normal: for 'section', the
+    // direction that defines the cutting plane with the two ends (default: the surface normal at the middle of the chord).
+    // An edge named in keys that cannot take the shape, or whose shape cannot be computed, refuses the whole command.
+    // Edges that only come in through `parallel` and that the shape does not apply to (no surface, nothing to follow)
+    // are left as they are and returned in `skipped`.
+    setEdgeShape(keys, mode, opts) {
+      opts = opts || {};
+      if (!BH.EDGE_SHAPES[mode]) throw new Error('边的形状只能是 chord（弦投影）、smooth（沿面光顺）或 section（平面交线）');
+      const nrm = opts.normal;
+      if (nrm != null && (mode !== 'section' || !Array.isArray(nrm) || nrm.length !== 3 || !nrm.every(Number.isFinite) || !(V.len(nrm) > 0))) throw new Error('normal 只用于 section，要写成非零向量 [x,y,z]');
+      const D = this.derive(), given = new Set(keys), st = this.st, name = k => 'E' + k.replace('_', '-');
+      const all = opts.parallel ? [...new Set(keys.flatMap(k => D.classes.get(D.edges.get(k).cls)))] : [...given];
+      const skipped = [];
+      let n = 0;
+      this.commit('设置边形状', () => {
         if (!st.eShape) st.eShape = {};
-        for (const k of all) { if (mode === 'smooth') st.eShape[k] = 'smooth'; else delete st.eShape[k]; }
+        if (!st.eNrm) st.eNrm = {};
+        if (mode === 'chord') { for (const k of all) { if (st.eShape[k]) n++; delete st.eShape[k]; delete st.eNrm[k]; } return; }
+        const refuse = (k, why) => { if (given.has(k)) throw new Error('边 ' + name(k) + ' 不能设成' + BH.EDGE_SHAPES[mode] + '：' + why); skipped.push(k); };
+        // the surface edges first, the edges that follow them after
+        const rest = [];
+        for (const k of all) {
+          const a = st.eA[k];
+          if (a && a.t === 'S') { st.eShape[k] = mode; if (nrm) st.eNrm[k] = V.norm(nrm); else delete st.eNrm[k]; n++; } else rest.push(k);
+        }
+        this._d = null;
+        for (const k of rest) {
+          const a = st.eA[k], [x, y] = parseKey(k);
+          if (a) { refuse(k, '它关联的是几何' + (a.t === 'C' ? '线' : '点') + '，形状只对关联到几何面的边有效'); continue; }
+          const old = st.eShape[k];
+          st.eShape[k] = mode; delete st.eNrm[k];
+          if (this._link(x, y)) { n++; continue; }
+          if (old) st.eShape[k] = old; else delete st.eShape[k];
+          this.derive().link.delete(k);
+          refuse(k, '它没有关联几何面，同一个四边形面的对边也不是' + BH.EDGE_SHAPES[mode] + '的曲面边');
+        }
+        this._d = null;
+        // whatever has been set must be computable as it stands
+        for (const k of all) if (st.eShape[k] === mode) this.edgePolyline(k, 8);
       });
+      return { set: n, skipped };
     }
 
     edgeLength(key) {
@@ -558,6 +717,7 @@
           st.eN[ekey(f, m)] = n1; st.eN[ekey(m, to)] = Math.max(1, n - n1);
           if (st.eA[k]) { st.eA[ekey(f, m)] = Object.assign({}, st.eA[k]); st.eA[ekey(m, to)] = Object.assign({}, st.eA[k]); }
           if (st.eShape && st.eShape[k]) { st.eShape[ekey(f, m)] = st.eShape[k]; st.eShape[ekey(m, to)] = st.eShape[k]; }
+          if (st.eNrm && st.eNrm[k]) { st.eNrm[ekey(f, m)] = st.eNrm[k].slice(); st.eNrm[ekey(m, to)] = st.eNrm[k].slice(); }
           const law = st.eLaw[k];
           if (law) {
             const fromF = law.from === f;
@@ -889,7 +1049,7 @@
           delete mp[k];
         }
       };
-      rekey(st.eN, false); rekey(st.eLaw, false); rekey(st.eA, false); rekey(st.eShape || {}, false); rekey(st.fA, true); rekey(st.fe, false);
+      rekey(st.eN, false); rekey(st.eLaw, false); rekey(st.eA, false); rekey(st.eShape || {}, false); rekey(st.eNrm || {}, false); rekey(st.fA, true); rekey(st.fe, false);
       for (const k of Object.keys(st.chain || {})) {
         const [x, y] = parseKey(k), path = this._path(x, y).map(sub).filter((v, i, arr) => !i || v !== arr[i - 1]);
         delete st.chain[k];
