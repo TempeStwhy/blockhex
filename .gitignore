@@ -3,3 +3,5 @@ models_local/
 out/draft*.bdf
 out/*.msh
 out/*.cgns
+dist/
+desktop/page.html

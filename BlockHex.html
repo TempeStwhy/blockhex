@@ -5,312 +5,647 @@
 <title>BlockHex 分块六面体网格</title>
 <style>
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; font: 13px/1.45 "Microsoft YaHei", "Segoe UI", sans-serif; color: #1f2933; background: #eef1f5; overflow: hidden; }
+html, body { margin: 0; height: 100%; font: 12px/1.45 "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", sans-serif; color: #1f2a3a; background: #e9edf3; overflow: hidden; user-select: none; }
+input, textarea, pre, #log, #info { user-select: text; }
+button, select, input, textarea { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+.grow { flex: 1; }
 #app { display: flex; flex-direction: column; height: 100%; }
-#bar { display: flex; align-items: center; gap: 6px; padding: 5px 8px; background: #243447; color: #e6ebf1; flex: none; }
-#bar .brand { font-size: 15px; margin-right: 8px; letter-spacing: .5px; }
-#bar .sep { width: 1px; height: 18px; background: #46566b; margin: 0 4px; }
-#bar .grow { flex: 1; }
-#bar button, #bar select { background: #34475e; color: #e6ebf1; border: 1px solid #4a5d76; border-radius: 3px; padding: 3px 9px; cursor: pointer; font: inherit; }
-#bar button:hover { background: #40587a; }
+
+/* icons */
+#icons { position: absolute; }
+symbol .s { fill: none; stroke: #3b4a63; stroke-width: 1.3; stroke-linejoin: round; stroke-linecap: round; }
+symbol .s1 { stroke: #3b4a63; stroke-width: .7; fill: none; opacity: .75; }
+symbol .s2 { stroke: #3b4a63; stroke-width: 2.2; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+symbol .s2c { stroke: #2f6fd0; stroke-width: 2.2; fill: none; stroke-linecap: round; }
+symbol .s3 { stroke: #3b4a63; stroke-width: 3; fill: none; stroke-linecap: round; }
+symbol .s3c { stroke: #2f6fd0; stroke-width: 3; fill: none; stroke-linecap: round; }
+symbol .bs { stroke: #f08c00; stroke-width: 2; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+symbol .rs { stroke: #e03131; stroke-width: 2.6; fill: none; stroke-linecap: round; }
+symbol .a { fill: #dbe7f8; }
+symbol .a2 { fill: #b9cdea; }
+symbol .b { fill: #f59f00; }
+symbol .c { fill: #4f8be0; }
+symbol .g { fill: #51b56d; }
+symbol .r { fill: #e8590c; }
+symbol .w { fill: #fff; }
+
+/* title bar and menu tabs */
+#titlebar { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; background: #2b3550; color: #e8ecf5; flex: none; }
+#titlebar .logo { width: 18px; height: 18px; }
+#titlebar .brand { font-weight: 400; font-size: 12px; letter-spacing: .3px; }
+#titlebar .tsep { width: 1px; height: 16px; background: #4a5674; margin: 0 6px; }
+#titlebar .qa { width: 24px; height: 22px; padding: 2px; border: 0; background: none; border-radius: 3px; cursor: pointer; }
+#titlebar .qa:hover { background: #3f4c6e; }
+#titlebar .qa svg { width: 16px; height: 16px; }
+symbol .tl { stroke: #dfe5f2; }
+#docName { color: #aeb9d0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tabs { display: flex; height: 30px; padding: 0 6px; background: #2b3550; flex: none; }
+#tabs button { border: 0; background: none; color: #e8ecf5; padding: 0 15px; cursor: pointer; font-size: 13px; border-radius: 3px 3px 0 0; }
+#tabs button:hover { background: #3b4768; }
+#tabs button.on { background: #3d74d9; color: #fff; }
+
+/* ribbon */
+#ribbon { display: flex; align-items: stretch; height: 92px; padding: 4px 8px 0; background: linear-gradient(#fbfcfe, #eef1f6); border-bottom: 1px solid #c3cbd9; flex: none; overflow: hidden; }
+.rgroup { display: flex; flex-direction: column; padding: 0 8px; border-right: 1px solid #d3d9e4; }
+.rgroup:last-child { border-right: 0; }
+.rgroup .ritems { display: flex; flex: 1; align-items: flex-start; gap: 2px; }
+.rgroup .rname { text-align: center; color: #5d6b82; font-size: 11.5px; line-height: 18px; }
+.rb { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 56px; height: 64px; padding: 5px 6px 2px; border: 1px solid transparent; border-radius: 3px; background: none; cursor: pointer; white-space: nowrap; }
+.rb svg { width: 32px; height: 32px; flex: none; }
+.rb:hover { background: #e2ebf9; border-color: #b6cbee; }
+.rb.on { background: #d3e2f8; border-color: #8fb2e8; }
+
+/* main area */
 #main { flex: 1; display: flex; min-height: 0; }
-#left { width: 318px; flex: none; background: #f8f9fb; border-right: 1px solid #cfd6de; overflow-y: auto; }
-#right { width: 250px; flex: none; background: #f8f9fb; border-left: 1px solid #cfd6de; overflow-y: auto; padding: 0 8px 8px; }
-#tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid #cfd6de; position: sticky; top: 0; background: #e9edf2; z-index: 2; }
-#tabs button { flex: 1; border: 0; background: none; padding: 7px 0; cursor: pointer; font: inherit; border-bottom: 2px solid transparent; }
-#tabs button.on { border-bottom-color: #1c7ed6; color: #1c7ed6; font-weight: 600; background: #f8f9fb; }
-section { padding: 2px 10px 12px; }
-h4 { margin: 12px 0 6px; font-size: 12px; color: #52606d; border-bottom: 1px solid #dde3ea; padding-bottom: 3px; }
-.row { display: flex; align-items: center; gap: 6px; margin: 5px 0; }
-.row.wrap { flex-wrap: wrap; }
-.row label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
-.row input:not([type]), .row input[type=text] { width: 62px; padding: 2px 4px; border: 1px solid #b8c2cc; border-radius: 3px; font: inherit; }
-.row input.wide { width: 110px; }
-.row input[type=range] { flex: 1; min-width: 90px; }
-.grid6 { display: grid; grid-template-columns: repeat(3, 1fr); }
-.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); }
-.grid6 input, .grid3 input { width: 100% !important; }
-section button { background: #fff; border: 1px solid #aab4c0; border-radius: 3px; padding: 3px 9px; cursor: pointer; font: inherit; }
-section button:hover { background: #e7f1fb; border-color: #1c7ed6; }
-section button.primary { background: #1c7ed6; color: #fff; border-color: #1c7ed6; }
-select { font: inherit; padding: 2px; }
-.hint { margin: 2px 0 6px; color: #7b8794; font-size: 12px; }
-.legend i { display: inline-block; width: 10px; height: 10px; margin: 0 3px 0 8px; border-radius: 2px; }
-#view { flex: 1; position: relative; min-width: 0; background: linear-gradient(#dfe7f0, #f6f8fa); }
-#cv { width: 100%; height: 100%; display: block; }
-#filters { position: absolute; top: 8px; left: 8px; display: flex; align-items: center; gap: 4px; background: rgba(255,255,255,.92); border: 1px solid #cfd6de; border-radius: 4px; padding: 4px 6px; }
-#filters span { color: #52606d; margin-right: 2px; }
-#filters i { width: 1px; height: 16px; background: #cfd6de; margin: 0 3px; }
-#filters button { border: 1px solid #b8c2cc; background: #fff; border-radius: 3px; padding: 2px 8px; cursor: pointer; font: inherit; }
-#filters button.on { background: #1c7ed6; color: #fff; border-color: #1c7ed6; }
-#status { position: absolute; left: 8px; bottom: 8px; right: 8px; padding: 4px 8px; background: rgba(255,255,255,.9); border: 1px solid #cfd6de; border-radius: 4px; pointer-events: none; }
-#status.err { color: #c92a2a; border-color: #ffa8a8; }
-#drop { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; font-size: 22px; background: rgba(28,126,214,.15); border: 3px dashed #1c7ed6; pointer-events: none; }
-#drop.on { display: flex; }
-#selList, #blockList, #log { max-height: 150px; overflow-y: auto; background: #fff; border: 1px solid #dde3ea; border-radius: 3px; padding: 3px 6px; font-size: 12px; min-height: 22px; }
-#log { max-height: 220px; }
-#log div.err { color: #c92a2a; }
-#selList div, #blockList div { display: flex; justify-content: space-between; cursor: pointer; }
-#selList div:hover, #blockList div:hover { background: #e7f1fb; }
+#side { width: 232px; flex: none; display: flex; flex-direction: column; background: #f4f6fa; border-right: 1px solid #c3cbd9; min-height: 0; }
+.phead, .fhead { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px; background: #e6eaf1; border-bottom: 1px solid #cdd4e0; flex: none; }
+.grip { width: 6px; height: 14px; background: radial-gradient(#8894a8 1px, transparent 1.3px) 0 0 / 3px 3.5px; }
+#tree { flex: 1.4; overflow-y: auto; padding: 4px 0; background: #fff; min-height: 80px; }
+.tgroup { padding: 3px 8px; color: #4a6fa8; font-weight: 600; background: #f3f6fb; border-top: 1px solid #e5e9f0; border-bottom: 1px solid #e5e9f0; margin-top: 3px; }
+.tgroup:first-child { margin-top: 0; border-top: 0; }
+.tgroup em, .trow em { font-style: normal; color: #2f6fd0; font-weight: 400; }
+.tgroup em::before, .trow em:not(:empty)::before { content: "("; }
+.tgroup em::after, .trow em:not(:empty)::after { content: ")"; }
+.trow { display: flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px 0 20px; }
+.trow:hover { background: #edf3fc; }
+.trow span { white-space: nowrap; }
+.trow em { flex: 1; }
+.trow .dot { width: 10px; height: 10px; flex: none; border-radius: 2px; }
+.trow input { margin: 0; accent-color: #3d74d9; }
+#blockList, #groupList { max-height: 132px; overflow-y: auto; font-size: 11.5px; }
+#blockList div, #groupList div { display: flex; justify-content: space-between; padding: 1px 8px 1px 36px; cursor: pointer; color: #3b4a63; }
+#blockList div:hover, #groupList div:hover { background: #edf3fc; }
 #blockList div.sel { background: #fff3bf; }
 #blockList div.hid { color: #adb5bd; }
-pre { margin: 0; white-space: pre-wrap; font: 12px/1.5 Consolas, "Microsoft YaHei", monospace; background: #fff; border: 1px solid #dde3ea; border-radius: 3px; padding: 4px 6px; }
-#qualHist { display: flex; align-items: flex-end; gap: 2px; height: 60px; margin: 6px 0; }
-#qualHist div { flex: 1; background: #74c0fc; min-height: 1px; position: relative; }
+#groupList div span:last-child { color: #2f6fd0; }
+#sideTabs { display: flex; background: #e6eaf1; border-top: 1px solid #cdd4e0; border-bottom: 1px solid #cdd4e0; flex: none; }
+#sideTabs button { border: 0; border-right: 1px solid #cdd4e0; background: none; padding: 4px 12px; cursor: pointer; }
+#sideTabs button.on { background: #fff; color: #2f6fd0; }
+#sideBody { flex: 1; min-height: 70px; overflow-y: auto; background: #fff; }
+#log, #selList { padding: 3px 8px; font-size: 11.5px; }
+#log div { padding: 1px 0; border-bottom: 1px dotted #e3e7ee; word-break: break-all; }
+#log div.err { color: #c92a2a; }
+#selList div { display: flex; justify-content: space-between; cursor: pointer; }
+#selList div:hover { background: #edf3fc; }
+#info { border: 0; padding: 4px 8px; }
+pre { margin: 0; white-space: pre-wrap; font: 11.5px/1.5 Consolas, "Microsoft YaHei UI", monospace; background: #fff; border: 1px solid #d5dbe6; padding: 4px 6px; }
+
+#vtools { width: 30px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0; background: #eef1f6; border-right: 1px solid #c3cbd9; }
+#vtools button { width: 26px; height: 26px; padding: 2px; border: 1px solid transparent; border-radius: 3px; background: none; cursor: pointer; }
+#vtools button:hover { background: #dce7f8; border-color: #b6cbee; }
+#vtools svg { width: 20px; height: 20px; }
+#vtools i { width: 18px; height: 1px; background: #c3cbd9; margin: 3px 0; }
+
+/* viewport */
+#view { flex: 1; position: relative; min-width: 0; background: linear-gradient(155deg, #bfcadc 0%, #d2dae7 45%, #e8edf4 100%); overflow: hidden; }
+#cv { width: 100%; height: 100%; display: block; }
+#triad { position: absolute; right: 10px; bottom: 10px; width: 96px; height: 96px; pointer-events: none; }
+#drop { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; font-size: 22px; background: rgba(61,116,217,.15); border: 3px dashed #3d74d9; pointer-events: none; }
+#drop.on { display: flex; }
+
+/* floating panels */
+#dock { position: absolute; top: 6px; left: 6px; bottom: 6px; width: 300px; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.fpanel { display: flex; flex-direction: column; background: #f1f4f9; border: 1px solid #b4bfd1; box-shadow: 0 2px 8px rgba(40,55,90,.22); pointer-events: auto; min-height: 0; }
+.fpanel.closed { display: none; }
+.fpanel.min .fbody { display: none; }
+#taskPanel { flex: 0 1 auto; }
+#filters { flex: none; width: 196px; }
+.fhead b { font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fhead button { width: 20px; height: 20px; line-height: 16px; padding: 0; border: 1px solid transparent; background: none; cursor: pointer; font-size: 15px; color: #3b4a63; }
+.fhead button:hover { background: #d7e3f6; border-color: #b6cbee; }
+.fbody { overflow-y: auto; padding: 4px 8px 8px; min-height: 0; }
+section { padding: 0; }
+fieldset { margin: 6px 0 0; padding: 4px 8px 6px; border: 1px solid #cfd7e4; background: #f8fafd; min-width: 0; }
+legend { padding: 0 4px; color: #4a6fa8; font-size: 11.5px; }
+.row { display: flex; align-items: center; gap: 6px; margin: 5px 0; flex-wrap: wrap; }
+.row label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.row label:has(input[type=checkbox]) { white-space: normal; align-items: flex-start; }
+.row input[type=checkbox] { margin: 2px 2px 0 0; accent-color: #3d74d9; flex: none; }
+.row input:not([type]), .row input[type=text] { width: 62px; height: 22px; padding: 1px 4px; border: 1px solid #aab5c8; background: #fff; }
+.row input:not([type]):focus, select:focus, textarea:focus { outline: 1px solid #3d74d9; border-color: #3d74d9; }
+.row input.wide { width: 120px; }
+.row input[type=range] { flex: 1; min-width: 90px; accent-color: #3d74d9; }
+.row label:has(input[type=range]) { flex: 1; }
+.grid6, .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); }
+.grid6 input, .grid3 input { width: 100% !important; }
+select { height: 22px; padding: 0 2px; border: 1px solid #aab5c8; background: #fff; max-width: 190px; }
+.fbody button, #help button { min-height: 23px; padding: 1px 10px; border: 1px solid #aab5c8; background: #fff; cursor: pointer; }
+.fbody button:hover, #help button:hover { background: #e2ebf9; border-color: #6f9be6; }
+.fbody button.primary { background: #3d74d9; color: #fff; border-color: #2f62c0; }
+.fbody button.primary:hover { background: #4d82e4; }
+.hint { margin: 3px 0 2px; color: #6b7890; font-size: 11.5px; }
+.legend { margin: 2px 0; }
+.legend i { display: inline-block; width: 10px; height: 10px; margin: 0 3px 0 8px; border-radius: 2px; }
+.legend i:first-child { margin-left: 0; }
+.fbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 3px 0; }
+.fbtns button.on { background: #3d74d9; color: #fff; border-color: #2f62c0; }
+#qualHist { display: flex; align-items: flex-end; gap: 2px; height: 60px; margin: 6px 0 2px; }
+#qualHist div { flex: 1; background: #74a9f0; min-height: 1px; position: relative; }
 #qualHist div.neg { background: #fa5252; }
-#help { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; z-index: 10; }
-#help[hidden] { display: none; }
-#help .box { background: #fff; border-radius: 6px; padding: 16px 22px; max-width: 560px; }
-[hidden] { display: none !important; }
-#scriptText, #scriptRec { width: 100%; height: 260px; font: 12px/1.45 Consolas, "Microsoft YaHei", monospace; border: 1px solid #b8c2cc; border-radius: 3px; padding: 4px 6px; resize: vertical; white-space: pre; tab-size: 2; }
-#scriptRec { height: 130px; background: #f1f3f5; }
-#scriptOut { max-height: 240px; overflow: auto; min-height: 22px; white-space: pre; }
-#playbar { position: absolute; left: 8px; right: 8px; top: 46px; padding: 5px 8px; background: rgba(255,255,255,.94); border: 1px solid #cfd6de; border-radius: 4px; }
-#playbar.past { border-color: #f76707; background: rgba(255,244,230,.96); }
+#scriptText, #scriptRec { width: 100%; height: 250px; font: 11.5px/1.45 Consolas, "Microsoft YaHei UI", monospace; border: 1px solid #aab5c8; padding: 4px 6px; resize: vertical; white-space: pre; tab-size: 2; }
+#scriptRec { height: 220px; background: #f3f5f9; }
+#scriptOut { max-height: 200px; overflow: auto; min-height: 22px; white-space: pre; }
+#dock.wide { width: 420px; }
+
+/* playback bar */
+#playbar { position: absolute; left: 318px; right: 116px; bottom: 8px; padding: 5px 8px; background: rgba(244,246,250,.96); border: 1px solid #b4bfd1; box-shadow: 0 2px 8px rgba(40,55,90,.18); }
+#dock.wide ~ #playbar { left: 438px; }
+#playbar.past { border-color: #f76707; background: rgba(255,244,230,.97); }
 #playbar .pbrow { display: flex; align-items: center; gap: 6px; min-width: 0; }
 #playbar .pbrow + .pbrow { margin-top: 4px; }
-#playbar button, #playbar select { border: 1px solid #aab4c0; background: #fff; border-radius: 3px; padding: 2px 8px; cursor: pointer; font: inherit; }
+#playbar button, #playbar select { height: 22px; border: 1px solid #aab5c8; background: #fff; padding: 0 8px; cursor: pointer; }
+#playbar button:hover { background: #e2ebf9; }
 #playbar button:disabled { color: #adb5bd; cursor: default; }
-#pbSlider { flex: 1; min-width: 80px; }
-#pbList { max-width: 190px; }
+#pbSlider { flex: 1; min-width: 60px; accent-color: #3d74d9; }
+#pbList { max-width: 170px; }
 #pbInfo { white-space: nowrap; font-weight: 600; }
-#pbLine { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #52606d; font: 12px Consolas, monospace; }
+#pbLine { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #52606d; font: 11.5px Consolas, monospace; }
+
+/* status bar */
+#statusbar { display: flex; align-items: center; gap: 12px; height: 24px; padding: 0 10px; background: #e6eaf1; border-top: 1px solid #c3cbd9; flex: none; white-space: nowrap; }
+#status { overflow: hidden; text-overflow: ellipsis; }
+#status.err { color: #c92a2a; }
+#stCounts { color: #4d5b73; }
+
+#help { position: fixed; inset: 0; background: rgba(20,30,50,.35); display: flex; align-items: center; justify-content: center; z-index: 10; }
+#help .box { background: #f4f6fa; border: 1px solid #8795ad; box-shadow: 0 6px 24px rgba(20,30,50,.35); padding: 14px 22px 16px; max-width: 580px; font-size: 13px; }
+#help h3 { margin: 0 0 8px; font-size: 14px; }
+.rtab { display: flex; align-items: stretch; }
+#playbar b, #playbar button, #playbar select { white-space: nowrap; flex: none; }
+#playbar #pbList { flex: 0 1 auto; min-width: 70px; }
 
 </style>
 </head>
 <body>
+<!-- icons: 32 x 32, drawn for BlockHex. s = outline, a = light fill, b = accent (orange), c = accent (blue), g = accent (green) -->
+<svg id="icons" width="0" height="0" aria-hidden="true">
+  <symbol id="i-logo" viewBox="0 0 32 32"><path class="c" d="M16 3 28 9.5v13L16 29 4 22.5v-13z"/><path fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round" d="M4 9.5 16 16l12-6.5M16 16v13M10 6.2l12 6.6v13M22 6.2 10 12.8v13"/></symbol>
+  <symbol id="i-import" viewBox="0 0 32 32"><path class="a s" d="M4 9h9l2 3h13v15H4z"/><path class="b" d="M14.5 3h3v8h3.5L16 17l-5-6h3.500z"/></symbol>
+  <symbol id="i-open" viewBox="0 0 32 32"><path class="a s" d="M3 8h9l2 3h12v4H9L5 26H3z"/><path class="c s" d="M9 15h21l-4 11H5z"/></symbol>
+  <symbol id="i-save" viewBox="0 0 32 32"><path class="c s" d="M5 5h18l4 4v18H5z"/><path class="w s" d="M10 5h11v8H10zM9 18h14v9H9z"/><path class="s" d="M17.500 7.500v3"/></symbol>
+  <symbol id="i-clear" viewBox="0 0 32 32"><path class="a s" d="M8 10h16l-1.500 18h-13z"/><path class="s" d="M5 10h22M12 10V6h8v4M13 14v10M16 14v10M19 14v10"/></symbol>
+  <symbol id="i-help" viewBox="0 0 32 32"><circle class="c s" cx="16" cy="16" r="12"/><path fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" d="M12 12.500a4 4 0 1 1 5.800 3.600c-1.300.7-1.800 1.500-1.800 3"/><circle fill="#fff" cx="16" cy="23" r="1.500"/></symbol>
+  <symbol id="i-start" viewBox="0 0 32 32"><path class="a s" d="M6 4h15l5 5v19H6z"/><path class="s" d="M21 4v5h5"/><path class="g" d="M13 13l8 5-8 5z"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 32 32"><path class="s2 tl" d="M11 8 5 14l6 6M5 14h13a8 8 0 0 1 0 16h-4" transform="translate(0 -3)"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 32 32"><path class="s2 tl" d="M21 8l6 6-6 6M27 14H14a8 8 0 0 0 0 16h4" transform="translate(0 -3)"/></symbol>
+  <symbol id="i-join" viewBox="0 0 32 32"><path class="a s" d="M3 9l10-4v18L3 27z"/><path class="c s" d="M29 9 19 5v18l10 4z"/><path class="b" d="M13 13h2.500v-3l4 5-4 5v-3H13z"/></symbol>
+  <symbol id="i-display" viewBox="0 0 32 32"><path class="a s" d="M2 16s5-9 14-9 14 9 14 9-5 9-14 9S2 16 2 16z"/><circle class="c s" cx="16" cy="16" r="5"/><circle fill="#fff" cx="14.500" cy="14.500" r="1.600"/></symbol>
+  <symbol id="i-create" viewBox="0 0 32 32"><path class="a s" d="M14 5l10 5-10 5L4 10z"/><path class="c s" d="M4 10l10 5v12L4 22z"/><path class="a2 s" d="M24 10v6l-10 11V15z"/><path class="b" d="M21.500 19h3v3.500H28v3h-3.500V29h-3v-3.500H18v-3h3.500z"/></symbol>
+  <symbol id="i-extrude" viewBox="0 0 32 32"><path class="c s" d="M4 20l10-4 10 4-10 4z"/><path class="a s" d="M4 20v5l10 4v-5zM24 20v5l-10 4v-5z"/><path class="s" stroke-dasharray="2 2" d="M4 8l10-4 10 4-10 4zM4 8v12M24 8v12"/><path class="b" d="M27 15h3l-4.500-7L21 15h3v6h3z" transform="translate(-9 -5)"/></symbol>
+  <symbol id="i-split" viewBox="0 0 32 32"><path class="a s" d="M16 4l12 6-12 6L4 10z"/><path class="c s" d="M4 10l12 6v12L4 22z"/><path class="a2 s" d="M28 10v12l-12 6V16z"/><path class="bs" d="M10 7l12 6v12M10 7 4.500 16"/><path class="bs" d="M10 7v0M22 13v12"/></symbol>
+  <symbol id="i-ogrid" viewBox="0 0 32 32"><rect class="a s" x="4" y="4" width="24" height="24"/><rect class="c s" x="11" y="11" width="10" height="10"/><path class="bs" d="M4 4l7 7M28 4l-7 7M4 28l7-7M28 28l-7-7"/></symbol>
+  <symbol id="i-delete" viewBox="0 0 32 32"><path class="a s" d="M14 4l10 5-10 5L4 9z"/><path class="c s" d="M4 9l10 5v12L4 21z"/><path class="a2 s" d="M24 9v12l-10 5V14z"/><path class="rs" d="M19 19l9 9M28 19l-9 9"/></symbol>
+  <symbol id="i-merge" viewBox="0 0 32 32"><path class="s" d="M5 8l11 8M5 24l11-8M16 16h7"/><circle class="a s" cx="5" cy="8" r="3"/><circle class="a s" cx="5" cy="24" r="3"/><circle class="b s" cx="25" cy="16" r="4.500"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 32 32"><path class="a s" d="M11 3l8 4-8 4-8-4zM3 7l8 4v9l-8-4zM19 7v9l-8 4v-9z"/><path class="c s" d="M21 12l8 4-8 4-8-4zM13 16l8 4v9l-8-4zM29 16v9l-8 4v-9z"/></symbol>
+  <symbol id="i-group" viewBox="0 0 32 32"><path class="a s" d="M16 4l12 6-12 6L4 10z"/><path class="c s" d="M4 16l12 6 12-6M4 22l12 6 12-6" fill="none"/><path class="bs" d="M4 16l12 6 12-6"/></symbol>
+  <symbol id="i-v2d" viewBox="0 0 32 32"><path class="a s" d="M6 22l6-14h14l-6 14z"/><circle class="b s" cx="6" cy="22" r="2.800"/><circle class="b s" cx="12" cy="8" r="2.800"/><circle class="b s" cx="26" cy="8" r="2.800"/><circle class="b s" cx="20" cy="22" r="2.800"/></symbol>
+  <symbol id="i-ogridf" viewBox="0 0 32 32"><path class="a s" d="M3 24l7-16h19l-7 16z"/><path class="c s" d="M11.500 19l3-6h8l-3 6z"/><path class="bs" d="M3 24l8.500-5M10 8l4.500 5M29 8l-6.500 5M22 24l-2.500-5"/></symbol>
+  <symbol id="i-revolve" viewBox="0 0 32 32"><path class="s" stroke-dasharray="3 2" d="M3 26h26"/><path class="a s" d="M8 20h9v-9H8z"/><path class="bs" d="M21 6a12 12 0 0 1 6 12"/><path class="b" d="M29.500 15.500 27 21l-4-4.500z"/><path class="c s" d="M8 11c3-4 6-4 9 0"/></symbol>
+  <symbol id="i-coord" viewBox="0 0 32 32"><path class="s2" d="M8 24V5M8 24h19M8 24l-5 5"/><path class="b" d="M8 2l3 5H5zM30 24l-5 3v-6z"/><circle class="c s" cx="19" cy="13" r="3.500"/><path class="s" stroke-dasharray="2 2" d="M19 13v11M19 13H8"/></symbol>
+  <symbol id="i-drag" viewBox="0 0 32 32"><path class="s2" d="M16 4v24M4 16h24"/><path class="b" d="M16 1l4 5h-8zM16 31l-4-5h8zM1 16l5-4v8zM31 16l-5 4v-8z"/><circle class="c s" cx="16" cy="16" r="4"/></symbol>
+  <symbol id="i-align" viewBox="0 0 32 32"><path class="s2" d="M4 26 28 6"/><circle class="a s" cx="6" cy="24.500" r="3"/><circle class="a s" cx="26" cy="7.500" r="3"/><circle class="b s" cx="16" cy="16" r="3.500"/><path class="s" stroke-dasharray="2 2" d="M22 24l-4.500-5.500"/><circle class="w s" cx="23" cy="25" r="2.500"/></symbol>
+  <symbol id="i-transform" viewBox="0 0 32 32"><path class="a s" stroke-dasharray="2 2" d="M3 13h11v11H3z"/><path class="c s" d="M17 6h11v11H17z"/><path class="bs" d="M9 28a13 13 0 0 0 13-6"/><path class="b" d="M24.500 19.500 23 26l-5.500-3z"/></symbol>
+  <symbol id="i-manual" viewBox="0 0 32 32"><path class="s3" d="M13 19a5 5 0 0 1 0-7l5-5a5 5 0 0 1 7 7l-2 2"/><path class="s3c" d="M19 13a5 5 0 0 1 0 7l-5 5a5 5 0 0 1-7-7l2-2"/></symbol>
+  <symbol id="i-auto" viewBox="0 0 32 32"><path class="s3" d="M11 17a5 5 0 0 1 0-7l4-4a5 5 0 0 1 7 7l-1.500 1.500"/><path class="s3c" d="M16 12a5 5 0 0 1 0 7l-4 4a5 5 0 0 1-7-7l1.500-1.500"/><path class="b" d="M25 15l-5 8h3.500L22 30l6-9h-3.500z"/></symbol>
+  <symbol id="i-count" viewBox="0 0 32 32"><path class="s2" d="M3 20h26"/><path class="s" d="M3 15v10M9.500 16v8M16 16v8M22.500 16v8M29 15v10"/><path class="c" d="M12 4h8v8h-8z"/><path fill="none" stroke="#fff" stroke-width="1.500" d="M14.500 10V6.200h3V10"/></symbol>
+  <symbol id="i-law" viewBox="0 0 32 32"><path class="s2" d="M3 22h26"/><path class="s" d="M3 17v10M5.500 18v8M9 18v8M14 18v8M21 18v8M29 17v10"/><path class="bs" d="M3 13C10 12 20 10 29 3"/></symbol>
+  <symbol id="i-mesh" viewBox="0 0 32 32"><path class="a s" d="M16 3l12 6-12 6L4 9z"/><path class="c s" d="M4 9l12 6v14L4 23z"/><path class="g s" d="M28 9v14l-12 6V15z"/><path class="s1" d="M8 7l12 6v14M12 5l12 6v14M24 7 12 13v14M20 5 8 11v14M4 13.700l12 6 12-6M4 18.300l12 6 12-6"/></symbol>
+  <symbol id="i-meshclear" viewBox="0 0 32 32"><path class="a s" d="M14 4l10 5-10 5L4 9z"/><path class="a s" d="M4 9l10 5v12L4 21z"/><path class="a s" d="M24 9v12l-10 5V14z"/><path class="s1" d="M9 6.500l10 5v12M19 6.500l-10 5v12M4 15l10 5 10-5"/><path class="rs" d="M19 19l9 9M28 19l-9 9"/></symbol>
+  <symbol id="i-smooth" viewBox="0 0 32 32"><path class="s" d="M3 10l5-5 4 7 5-6 4 6 4-5 4 3"/><path class="b" d="M14.500 12h3v5h3.500l-5 6-5-6h3.500z"/><path class="s2c" d="M3 27c5-4 9-4 13 0s8 4 13 0"/></symbol>
+  <symbol id="i-quality" viewBox="0 0 32 32"><path class="s2" d="M3 28h26M3 28V4"/><path class="r" d="M6 22h4v6H6z"/><path class="b" d="M11.500 17h4v11h-4z"/><path class="g" d="M17 9h4v19h-4zM22.500 13h4v15h-4z"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 32 32"><path class="a s" d="M10 12l8-4 8 4-8 4zM10 12v10l8 4V16zM26 12v10l-8 4"/><path class="b s" fill-opacity=".75" d="M4 6l14 5v17L4 23z"/></symbol>
+  <symbol id="i-bdf" viewBox="0 0 32 32"><path class="w s" d="M6 3h14l6 6v20H6z"/><path class="s" d="M20 3v6h6"/><path class="c" d="M3 15h22v10H3z"/><text x="14" y="23" text-anchor="middle" font-size="8" font-weight="700" fill="#fff" font-family="Arial">BDF</text></symbol>
+  <symbol id="i-cfd" viewBox="0 0 32 32"><path class="w s" d="M6 3h14l6 6v20H6z"/><path class="s" d="M20 3v6h6"/><path class="g" d="M3 15h22v10H3z"/><text x="14" y="23" text-anchor="middle" font-size="8" font-weight="700" fill="#fff" font-family="Arial">CFD</text></symbol>
+  <symbol id="i-editor" viewBox="0 0 32 32"><rect class="w s" x="3" y="5" width="26" height="22" rx="1.500"/><path class="c" d="M3 5h26v5H3z"/><path class="s2" d="M11 14l-4 4.500 4 4.500M21 14l4 4.500-4 4.500"/><path class="bs" d="M17.500 13l-3 11"/></symbol>
+  <symbol id="i-record" viewBox="0 0 32 32"><rect class="w s" x="5" y="3" width="22" height="26" rx="1.500"/><path class="s" d="M14 10h9M14 16h9M14 22h9"/><circle class="r" cx="10" cy="10" r="2"/><circle class="b" cx="10" cy="16" r="2"/><circle class="g" cx="10" cy="22" r="2"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 32 32"><path class="s2" d="M4 11V4h7M21 4h7v7M28 21v7h-7M11 28H4v-7"/><path class="c s" d="M16 9l7 3.500-7 3.500-7-3.500zM9 12.500l7 3.500v7l-7-3.500zM23 12.500v7L16 23"/></symbol>
+  <symbol id="i-iso" viewBox="0 0 32 32"><path class="a s" d="M16 4l11 5.500L16 15 5 9.500z"/><path class="c s" d="M5 9.500 16 15v13L5 22.500z"/><path class="a2 s" d="M27 9.500v13L16 28V15z"/></symbol>
+  <symbol id="i-vx" viewBox="0 0 32 32"><rect class="w s" x="5" y="5" width="22" height="22" rx="2"/><text x="16" y="22" text-anchor="middle" font-size="15" font-weight="700" fill="#d9480f" font-family="Arial">X</text></symbol>
+  <symbol id="i-vy" viewBox="0 0 32 32"><rect class="w s" x="5" y="5" width="22" height="22" rx="2"/><text x="16" y="22" text-anchor="middle" font-size="15" font-weight="700" fill="#2b8a3e" font-family="Arial">Y</text></symbol>
+  <symbol id="i-vz" viewBox="0 0 32 32"><rect class="w s" x="5" y="5" width="22" height="22" rx="2"/><text x="16" y="22" text-anchor="middle" font-size="15" font-weight="700" fill="#2f6fd0" font-family="Arial">Z</text></symbol>
+  <symbol id="i-deselect" viewBox="0 0 32 32"><path class="s" stroke-dasharray="3 2.500" fill="none" d="M5 5h22v22H5z"/><path class="rs" d="M11 11l10 10M21 11 11 21"/></symbol>
+</svg>
+
 <div id="app">
-  <header id="bar">
-    <b class="brand">BlockHex</b>
-    <button id="btnImport" title="导入 STEP / IGES / BREP">导入几何</button>
-    <button id="btnOpen">打开会话</button>
-    <button id="btnSave">保存会话</button>
-    <span class="sep"></span>
-    <button id="btnUndo" title="Ctrl+Z">撤销</button>
-    <button id="btnRedo" title="Ctrl+Y">重做</button>
-    <span class="sep"></span>
-    <button data-view="fit">适应窗口</button>
-    <button data-view="iso">等轴</button>
-    <button data-view="x">+X</button>
-    <button data-view="y">+Y</button>
-    <button data-view="z">+Z</button>
-    <span class="sep"></span>
-    <label>示例 <select id="selExample"><option value="">选择…</option></select></label>
+  <header id="titlebar">
+    <svg class="logo"><use href="#i-logo"/></svg>
+    <b class="brand">BlockHex 分块六面体网格</b>
+    <span class="tsep"></span>
+    <button id="btnUndo" class="qa" title="撤销 (Ctrl+Z)"><svg><use href="#i-undo"/></svg></button>
+    <button id="btnRedo" class="qa" title="重做 (Ctrl+Y)"><svg><use href="#i-redo"/></svg></button>
     <span class="grow"></span>
-    <button id="btnHelp">操作说明</button>
+    <span id="docName"></span>
     <input type="file" id="fileStep" accept=".step,.stp,.iges,.igs,.brep" multiple hidden>
     <input type="file" id="fileSession" accept=".json" hidden>
     <input type="file" id="fileScript" accept=".js,.txt" hidden>
   </header>
+  <nav id="tabs">
+    <button data-tab="file">文件</button>
+    <button data-tab="geom" class="on">几何</button>
+    <button data-tab="block">分块</button>
+    <button data-tab="twod">二维</button>
+    <button data-tab="vert">顶点</button>
+    <button data-tab="assoc">关联</button>
+    <button data-tab="disc">离散</button>
+    <button data-tab="mesh">网格</button>
+    <button data-tab="export">导出</button>
+    <button data-tab="script">脚本</button>
+  </nav>
+  <div id="ribbon"></div>
+
   <div id="main">
-    <aside id="left">
-      <nav id="tabs">
-        <button data-tab="geom" class="on">几何</button>
-        <button data-tab="block">分块</button>
-        <button data-tab="twod">二维</button>
-        <button data-tab="vert">顶点</button>
-        <button data-tab="assoc">关联</button>
-        <button data-tab="disc">离散</button>
-        <button data-tab="mesh">网格</button>
-        <button data-tab="export">导出</button>
-        <button data-tab="script">脚本</button>
+    <aside id="side">
+      <div class="phead"><span class="grip"></span>模型管理器</div>
+      <div id="tree">
+        <div class="tgroup">几何</div>
+        <div class="trow"><i class="dot" style="background:#7f8ea3"></i><span>几何体</span><em id="tnSolid">0</em></div>
+        <div class="trow"><i class="dot" style="background:#98a4b3"></i><span>几何面</span><em id="tnSurf">0</em><input type="checkbox" data-show="gs" checked title="显示几何面"></div>
+        <div class="trow"><i class="dot" style="background:#343a40"></i><span>几何线</span><em id="tnCurve">0</em><input type="checkbox" data-show="gc" checked title="显示几何线"></div>
+        <div class="trow"><i class="dot" style="background:#212529;border-radius:50%"></i><span>几何点</span><em id="tnPoint">0</em><input type="checkbox" data-show="gp" checked title="显示几何点"></div>
+        <div class="tgroup">拓扑</div>
+        <div class="trow"><i class="dot" style="background:#364fc7"></i><span>块</span><em id="tnBlock">0</em></div>
+        <div id="blockList"></div>
+        <div class="trow"><i class="dot" style="background:#748ffc"></i><span>块面</span><em id="tnFace">0</em><input type="checkbox" data-show="tf" checked title="显示块面"></div>
+        <div class="trow"><i class="dot" style="background:#364fc7;height:3px"></i><span>块边</span><em id="tnEdge">0</em><input type="checkbox" data-show="te" checked title="显示块边"></div>
+        <div class="trow"><i class="dot" style="background:#364fc7;border-radius:50%"></i><span>块顶点</span><em id="tnVert">0</em><input type="checkbox" data-show="tv" checked title="显示块顶点"></div>
+        <div class="trow"><i class="dot" style="background:#f08c00;border-radius:50%"></i><span>边节点</span><em></em><input type="checkbox" data-show="en" title="显示边上的节点分布"></div>
+        <div class="tgroup">网格</div>
+        <div class="trow"><i class="dot" style="background:#40c057"></i><span>六面体</span><em id="tnHex">0</em><input type="checkbox" data-show="ms" checked title="显示网格"></div>
+        <div class="trow"><i class="dot" style="background:#868e96;border-radius:50%"></i><span>节点</span><em id="tnNode">0</em></div>
+        <div class="tgroup">分组 <em id="tnGroup">0</em></div>
+        <div id="groupList"></div>
+      </div>
+      <nav id="sideTabs">
+        <button data-side="log" class="on">记录</button>
+        <button data-side="info">信息</button>
+        <button data-side="sel">已选 <span id="selCount"></span></button>
       </nav>
-
-      <section data-panel="geom">
-        <h4>导入</h4>
-        <div class="row"><label>三角化精度 <select id="inDefl"><option value="0.002">粗</option><option value="0.0005" selected>中</option><option value="0.0001">细</option></select></label></div>
-        <div class="row"><button id="opImport">导入 STEP/IGES/BREP…</button><button id="opClearGeom">清空几何</button></div>
-        <div class="row"><button id="opJoinGeom" title="把选中的碎面合并成一个几何面，或把首尾相连的碎线合并成一条几何线；关联时可以整体当作目标">合并所选几何面 / 线</button></div>
-        <p class="hint">也可以把文件直接拖进视图。导入后曲面自动识别为平面 / 圆柱 / 球（解析投影），其余按三角面最近点投影。</p>
-        <h4>显示</h4>
-        <div class="row wrap">
-          <label><input type="checkbox" data-show="gs" checked>几何面</label>
-          <label><input type="checkbox" data-show="gc" checked>几何线</label>
-          <label><input type="checkbox" data-show="gp" checked>几何点</label>
-        </div>
-        <div class="row"><label>几何面透明度 <input type="range" id="inGeomAlpha" min="0.05" max="1" step="0.05" value="0.35"></label></div>
-        <div class="row wrap">
-          <label><input type="checkbox" data-show="tf" checked>块面</label>
-          <label><input type="checkbox" data-show="te" checked>块边</label>
-          <label><input type="checkbox" data-show="tv" checked>块顶点</label>
-          <label><input type="checkbox" data-show="en">边节点</label>
-          <label><input type="checkbox" data-show="ms" checked>网格</label>
-        </div>
-        <div class="row"><label>块面透明度 <input type="range" id="inTopoAlpha" min="0.05" max="1" step="0.05" value="0.25"></label></div>
-      </section>
-
-      <section data-panel="block" hidden>
-        <h4>创建块</h4>
-        <div class="row"><label>方式 <select id="selSolidMode"><option value="box">包围盒（不关联）</option><option value="structured">结构块（关联点线面）</option><option value="ogrid">O 型块（圆柱 / 球）</option></select></label><button id="opBlockOnSolid">在几何体上建块</button></div>
-        <p class="hint">选中几何体则只对该体；不选则包住全部几何。结构块要求几何体是 8 点 12 线 6 面；O 型块用下面 O 型切分的比例和层数。</p>
-        <div class="row grid6">
-          <input id="bx0" value="0" title="X最小"><input id="by0" value="0" title="Y最小"><input id="bz0" value="0" title="Z最小">
-          <input id="bx1" value="1" title="X最大"><input id="by1" value="1" title="Y最大"><input id="bz1" value="1" title="Z最大">
-        </div>
-        <div class="row"><button id="opBlockBox">按范围建块 (最小XYZ / 最大XYZ)</button></div>
-        <div class="row"><button id="opBlock8">由所选 8 个顶点建块</button></div>
-        <div class="row"><label>距离 <input id="inExtD" value="1"></label><label>层数 <input id="inExtN" value="5"></label><button id="opExtrude">拉伸所选面</button></div>
-        <h4>切分</h4>
-        <div class="row"><label>比例 <input id="inSplitT" value="0.5"></label><button id="opSplit">沿所选边切分</button></div>
-        <div class="row"><button id="opSplitAt">按所选顶点 / 几何实体的位置切分</button></div>
-        <div class="row"><label><input type="checkbox" id="ckSplitOnly">只切所选的块 / 二维面（相邻块不切，变成复合面）</label></div>
-        <div class="row"><button id="opExtend">延伸切分（块或二维面 + 边上的顶点）</button></div>
-        <div class="row"><button id="opSplitEdgeOnly">只切边（不切块）</button><button id="opJoinEdges">接合 2 条边</button></div>
-        <div class="row"><label>系数 <input id="inUnref" value="2"></label><button id="opUnrefine">反细化（块 + 方向边）</button></div>
-        <p class="hint">在视图里点边的哪个位置，比例就取那个位置；不勾选时切分贯穿整层块。反细化后网格在该块处为半共形（有悬挂节点）。</p>
-        <h4>O 型切分 (O-grid)</h4>
-        <div class="row"><label>比例 <input id="inOgK" value="0.5"></label><label>层数 <input id="inOgN" value="5"></label><button id="opOgrid">执行</button></div>
-        <div class="row"><label><input type="checkbox" id="ckOgProp">排除面后面的相邻块一起切</label></div>
-        <p class="hint">选块（可多个）；再选不需要包边的块面作为排除面（可不选）。</p>
-        <h4>删除 / 合并</h4>
-        <div class="row"><button id="opDelete">删除所选顶点 / 边 / 面 / 块</button></div>
-        <div class="row"><label><input type="checkbox" id="ckKeepLower">保留低一维的实体（块删后留下面，面删后留下边）</label></div>
-        <div class="row"><button id="opMerge2">合并顶点</button><button id="opFuseEdges">合并 2 条边</button><button id="opFuseFaces">合并 2 个面</button></div>
-        <div class="row"><label><input type="checkbox" id="ckMid">保留的顶点放到中点</label></div>
-        <p class="hint">后选的并入先选的。同一块内合并 2 条边得到三棱柱块，把一个面的 4 个顶点合成 1 个得到四棱锥块。</p>
-        <div class="row"><button id="opFuseBlocks">合并 2 个块为 1 个</button><button id="opInsertHole">插入孔（分开所选公共面）</button></div>
-        <div class="row grid3"><input id="inCpX" value="0" title="复制偏移 dX"><input id="inCpY" value="0" title="dY"><input id="inCpZ" value="0" title="dZ"></div>
-        <div class="row"><button id="opCopy">复制所选块（偏移 dX dY dZ）</button><button id="opExtract">提取所选块</button></div>
-        <div class="row"><label>容差 <input id="inGlueTol" value="1e-6"></label><button id="opGlue">粘合重合顶点</button></div>
-        <h4>分组 / 可见性</h4>
-        <div class="row"><label>组名 <input id="inGroup" value="PART1" class="wide"></label></div>
-        <div class="row"><button id="opGroup">设为该组</button><button id="opGroupAdd">加入</button><button id="opGroupDel">移出</button></div>
-        <p class="hint">对所选顶点 / 边 / 面 / 块生效；一个实体可以属于多个组。块的第一个组决定 BDF 里的 PSOLID，其余组和点线面的组导出为 SET1。</p>
-        <div class="row"><button id="opHide">隐藏所选块</button><button id="opShowAll">显示全部块</button></div>
-      </section>
-
-      <section data-panel="twod" hidden>
-        <h4>独立顶点 / 边 / 二维面</h4>
-        <div class="row"><button id="opVertex">创建顶点（所选几何点，或“顶点”页的坐标）</button></div>
-        <div class="row"><button id="opEdge">创建边（2 个顶点，或所选几何线）</button></div>
-        <div class="row"><label>方式 <select id="selFaceMode"><option value="structured">结构面（关联点线面）</option><option value="free">自由面</option><option value="unstructured">非结构面</option></select></label><label><input type="checkbox" id="ckFaceAssoc" checked>关联到面</label></div>
-        <div class="row"><button id="opFace">创建二维面（4 个顶点，或所选几何面）</button></div>
-        <p class="hint">二维面的切分、延伸切分、删除、分组、关联、段数都用“分块 / 关联 / 离散”页里同样的按钮。没有块的二维面会划成四边形，导出为 CQUAD4。</p>
-        <h4>面 O 型切分</h4>
-        <div class="row"><button id="opOgridF">对所选二维面做 O 型切分</button></div>
-        <p class="hint">比例和层数用“分块”页 O 型切分的输入；同时选中的边作为不包边的排除边。</p>
-        <h4>旋转生成块（绕 X 轴）</h4>
-        <div class="row"><label>范围 <select id="selRevol"><option value="quarter">1/4 圈</option><option value="half">半圈</option><option value="full">整圈</option></select></label><label>O 型比例 <input id="inRevK" value="1"></label></div>
-        <div class="row"><button id="opRevolve">旋转全部二维面生成块</button></div>
-        <p class="hint">可选 1 条边指定 O 型线（之前用切分画在二维面里的那条线）：线上方的面旋转成块，线和轴之间的面变成一个中心块。不选 O 型线时，贴着轴的面旋转成三棱柱退化块。</p>
-      </section>
-
-      <section data-panel="vert" hidden>
-        <h4>坐标</h4>
-        <div class="row"><label><input type="checkbox" id="ckX" checked>X <input id="inVX" value="0"></label></div>
-        <div class="row"><label><input type="checkbox" id="ckY" checked>Y <input id="inVY" value="0"></label></div>
-        <div class="row"><label><input type="checkbox" id="ckZ" checked>Z <input id="inVZ" value="0"></label></div>
-        <div class="row"><button id="opSetCoord">应用到所选顶点</button></div>
-        <p class="hint">多选顶点时只修改勾选的分量。</p>
-        <div class="row"><label><input type="checkbox" id="ckDrag">拖动模式（按住顶点拖动，受关联几何约束）</label></div>
-        <div class="row"><label>拖动方向 <select id="selDragAxis"><option value="-1">屏幕平面</option><option value="0">只沿 X</option><option value="1">只沿 Y</option><option value="2">只沿 Z</option></select></label></div>
-        <div class="row"><label><input type="checkbox" id="ckDragGeom">约束在所选的几何线 / 面上</label></div>
-        <p class="hint">拖动模式下按 x / y / z 键锁定方向，空格恢复屏幕平面。</p>
-        <h4>对齐 / 投影</h4>
-        <div class="row"><button id="opAlign">对齐到前两个所选顶点的连线</button></div>
-        <div class="row"><button id="opAlignSurf">对齐到几何面（顶点 + 2 个点定直线 + 几何面）</button></div>
-        <div class="row"><button id="opProject">投影到关联几何 (所选 / 全部)</button></div>
-        <h4>变换 (所选块，不选则全部)</h4>
-        <div class="row grid3"><input id="inTx" value="0"><input id="inTy" value="0"><input id="inTz" value="0"></div>
-        <div class="row"><button id="opTranslate">平移 (dX dY dZ)</button></div>
-        <div class="row"><label>轴 <select id="inRotAxis"><option>X</option><option>Y</option><option selected>Z</option><option>自定义</option></select></label><label>角度° <input id="inRotAng" value="90"></label><button id="opRotate">旋转</button></div>
-        <div class="row"><label>比例 <input id="inScale" value="2"></label><button id="opScale">缩放</button></div>
-        <div class="row"><label>平面 <select id="inMirror"><option value="0">YZ (X=0)</option><option value="1">ZX (Y=0)</option><option value="2">XY (Z=0)</option><option value="3">自定义法向</option></select></label><button id="opMirror">镜像</button></div>
-        <div class="row"><label>自定义方向 <input id="inRotDir" value="0 0 1" class="wide"></label></div>
-        <div class="row"><label>中心 / 过点 <input id="inCenter" value="0 0 0" class="wide"></label></div>
-        <p class="hint">旋转轴、缩放中心、镜像平面都过“中心 / 过点”。几何不随拓扑移动，被移动实体的几何关联会清除。</p>
-      </section>
-
-      <section data-panel="assoc" hidden>
-        <h4>手动关联</h4>
-        <div class="row"><label><input type="checkbox" id="ckMove" checked>同时把顶点移到几何上</label></div>
-        <div class="row"><button id="opAssoc">所选拓扑 → 所选几何</button><button id="opUnassoc">取消关联</button></div>
-        <p class="hint">顶点→点/线/面，边→线/面，块面→面。先选拓扑实体，再打开几何过滤器选 1 个几何实体。</p>
-        <h4>自动关联</h4>
-        <div class="row"><label>容差 <input id="inAssocTol" value=""></label></div>
-        <div class="row"><button id="opAutoV">顶点 → 最近几何</button></div>
-        <div class="row"><button id="opAutoE">边 → 线/面 (按端点关联)</button></div>
-        <div class="row"><button id="opAutoF">面 → 面 (按边关联)</button></div>
-        <div class="row"><button id="opAutoAll">一键：外表面全部自动关联</button></div>
-        <p class="hint">不选实体时作用于全部外表面实体。</p>
-        <h4>颜色</h4>
-        <p class="legend"><i style="background:#e03131"></i>关联到点 <i style="background:#2f9e44"></i>关联到线 <i style="background:#1098ad"></i>关联到面 <i style="background:#364fc7"></i>未关联</p>
-      </section>
-
-      <section data-panel="disc" hidden>
-        <h4>段数</h4>
-        <div class="row"><label>默认段数 <input id="inDefN" value="10"></label><button id="opDefN">应用</button></div>
-        <div class="row"><label>所选边段数 <input id="inEdgeN" value="10"></label><button id="opEdgeN">应用</button></div>
-        <p class="hint">段数自动传播到同一层的所有平行边。</p>
-        <div class="row"><label>单元尺寸 <input id="inSize" value=""></label><button id="opSize">按尺寸设段数</button></div>
-        <h4>节点分布律</h4>
-        <div class="row"><label>类型 <select id="inLaw">
-          <option value="uni">均匀</option><option value="geo">等比</option><option value="bigeo">双向等比</option>
-          <option value="hyp">双曲 (首末长度)</option><option value="beta">Beta 壁面加密</option></select></label></div>
-        <div class="row"><label>公比 <input id="inLawR" value="1.2"></label><label>末端公比 <input id="inLawR2" value="1.2"></label></div>
-        <div class="row"><label>首长 <input id="inLawS1" value="0.01"></label><label>末长 <input id="inLawS2" value="0.01"></label></div>
-        <div class="row"><label>Beta <input id="inLawB" value="1.05"></label><label><input type="checkbox" id="ckLawPar" checked>平行边同步</label></div>
-        <div class="row"><button id="opLaw">应用到所选边</button><button id="opLawRev">反向</button></div>
-        <p class="hint">分布从点边时离得近的那个端点起算；勾选“边节点”显示可直接看到效果。</p>
-      </section>
-
-      <section data-panel="mesh" hidden>
-        <h4>生成</h4>
-        <div class="row"><button id="opMesh" class="primary">生成六面体网格</button><button id="opMeshClear">清除</button></div>
-        <p class="hint">选中块则只划分所选块。算法同 Magix3D：边按曲线参数布点 → 面超限插值后投影 → 块三维超限插值。</p>
-        <div class="row"><label>迭代 <input id="inSmooth" value="5"></label><button id="opSmooth">拉普拉斯光顺</button></div>
-        <h4>质量 (缩放雅可比) 与贴面误差</h4>
-        <pre id="qualText">尚未生成网格</pre>
-        <div id="qualHist"></div>
-        <div class="row"><label>着色 <select id="inColor"><option value="q">质量</option><option value="b">块</option><option value="n">单色</option></select></label></div>
-        <div class="row"><label>只显示质量 &lt; <input id="inQThr" value="1"></label><button id="opQThr">应用</button></div>
-        <h4>剖切查看</h4>
-        <div class="row"><label>轴 <select id="inClipAxis"><option value="-1">关</option><option value="0">X</option><option value="1">Y</option><option value="2">Z</option></select></label><input type="range" id="inClip" min="0" max="1" step="0.01" value="0.5"></div>
-      </section>
-
-      <section data-panel="export" hidden>
-        <h4>Nastran BDF</h4>
-        <div class="row"><label>E <input id="inE" value="2.1+5"></label><label>ν <input id="inNu" value="0.3"></label><label>ρ <input id="inRho" value="7.85-9"></label></div>
-        <div class="row"><button id="opBDF" class="primary">导出 BDF</button><button id="opVTK">导出 VTK</button></div>
-        <p class="hint">GRID* 大字段 + CHEXA；每个分组一个 PSOLID。退化块的单元导出为 CPENTA / CPYRAM，二维面导出为 CQUAD4 + PSHELL，其余分组导出为 SET1。</p>
-        <h4>流体网格（Fluent MSH / CGNS）</h4>
-        <div class="row"><label>缩放系数 <input id="inCfdScale" value="1" title="坐标乘以该系数后写出；模型单位是 mm 而求解器按 m 读取时填 0.001"></label></div>
-        <div class="row"><button id="opMSH" class="primary">导出 MSH</button><button id="opCGNS">导出 CGNS</button></div>
-        <p class="hint">边界区取自块面的分组（“分块”页：选中面，填组名，设为该组），组名含 inlet / outlet / sym 的分别导出为速度进口 / 压力出口 / 对称面，其余和未分组的外表面都是壁面，类型可以在 Fluent 里再改。块的第一个组是单元区。MSH 是 Fluent 的 ASCII 网格（File → Read → Mesh），CGNS 是 ADF 格式的非结构网格（File → Import → CGNS → Mesh）。独立的二维面不导出。</p>
-        <h4>会话</h4>
-        <div class="row"><button id="opSave">保存会话 (.json)</button><button id="opOpen">打开会话</button></div>
-        <p class="hint">会话内含原始几何文件和全部分块、关联、离散设置。</p>
-      </section>
-
-      <section data-panel="script" hidden>
-        <h4>脚本</h4>
-        <div class="row"><label>示例 <select id="selScript"><option value="">选择…</option></select></label><button id="btnScriptOpen">打开…</button><button id="btnScriptSave">保存</button></div>
-        <textarea id="scriptText" spellcheck="false" placeholder="JavaScript 脚本，例如：&#10;bh.reset();&#10;await bh.importStep('bh_hollow_box.step');&#10;const b = bh.blockOnSolid('V0');"></textarea>
-        <div class="row"><button id="btnScriptRun" class="primary" title="Ctrl+Enter">运行脚本</button><button id="btnScriptApi">接口列表</button></div>
-        <pre id="scriptOut"></pre>
-        <h4>操作录制</h4>
-        <p class="hint">界面上的每一步操作都记成一行脚本，可以直接回放。导入的文件按文件名引用：示例模型和本次打开页面后导入过的文件可用。</p>
-        <textarea id="scriptRec" readonly spellcheck="false"></textarea>
-        <div class="row"><button id="btnRecCopy">复制到编辑器</button><button id="btnRecSave">保存</button><button id="btnRecClear">清空</button></div>
-      </section>
+      <div id="sideBody">
+        <div id="log" data-sidepane="log"></div>
+        <pre id="info" data-sidepane="info" hidden>未选择</pre>
+        <div id="selList" data-sidepane="sel" hidden></div>
+      </div>
     </aside>
+
+    <div id="vtools">
+      <button data-view="fit" title="适应窗口 (F)"><svg><use href="#i-fit"/></svg></button>
+      <button data-view="iso" title="等轴视图"><svg><use href="#i-iso"/></svg></button>
+      <button data-view="x" title="沿 X 看"><svg><use href="#i-vx"/></svg></button>
+      <button data-view="y" title="沿 Y 看"><svg><use href="#i-vy"/></svg></button>
+      <button data-view="z" title="沿 Z 看"><svg><use href="#i-vz"/></svg></button>
+      <i></i>
+      <button id="btnClearSel" title="清空选择 (Esc)"><svg><use href="#i-deselect"/></svg></button>
+      <button id="btnTaskShow" title="显示 / 隐藏操作面板"><svg><use href="#i-record"/></svg></button>
+    </div>
 
     <div id="view">
       <canvas id="cv"></canvas>
-      <div id="filters">
-        <span>选择</span>
-        <button data-f="tv" class="on" title="块顶点 (1)">顶点</button>
-        <button data-f="te" class="on" title="块边 (2)">边</button>
-        <button data-f="tf" class="on" title="块面 (3)">块面</button>
-        <button data-f="tb" title="块 (4)">块</button>
-        <i></i>
-        <button data-f="gp" title="几何点 (5)">几何点</button>
-        <button data-f="gc" title="几何线 (6)">几何线</button>
-        <button data-f="gs" title="几何面 (7)">几何面</button>
-        <button data-f="gv" title="几何体 (8)">几何体</button>
-        <i></i>
-        <button id="btnClearSel" title="Esc">清空选择</button>
+      <div id="dock">
+        <div id="taskPanel" class="fpanel">
+          <div class="fhead"><span class="grip"></span><b id="taskTitle"></b><span class="grow"></span><button id="btnTaskMin" title="折叠">–</button><button id="btnTaskClose" title="关闭">×</button></div>
+          <div class="fbody">
+
+      <section data-panel="file" hidden>
+        <div class="task" data-task="start" data-title="开始">
+          <fieldset><legend>流程</legend>
+            <p class="hint">导入几何 → 在几何体上建块 → 切分 / O 型切分 / 删除块，让块结构贴合形状 → 把顶点、边、面关联到几何 → 设置段数与分布 → 生成网格 → 检查质量 → 导出。</p>
+          </fieldset>
+          <fieldset><legend>示例模型</legend>
+            <div class="row"><label>示例 <select id="selExample"><option value="">选择…</option></select></label></div>
+            <p class="hint">也可以把 STEP / IGES / BREP 文件直接拖进视图。完整的示例流程在“脚本”页的示例脚本里。</p>
+          </fieldset>
+        </div>
+      </section>
+
+      <section data-panel="geom">
+        <div class="task" data-task="import" data-title="导入几何">
+          <fieldset><legend>导入</legend>
+            <div class="row"><label>三角化精度 <select id="inDefl"><option value="0.002">粗</option><option value="0.0005" selected>中</option><option value="0.0001">细</option></select></label></div>
+            <div class="row"><button id="opImport" class="primary">导入 STEP/IGES/BREP…</button><button id="opClearGeom">清空几何</button></div>
+            <p class="hint">也可以把文件直接拖进视图。导入后曲面自动识别为平面 / 圆柱 / 球（解析投影），其余按三角面最近点投影。</p>
+          </fieldset>
+        </div>
+        <div class="task" data-task="join" data-title="合并几何" hidden>
+          <fieldset><legend>合并</legend>
+            <div class="row"><button id="opJoinGeom" class="primary" title="把选中的碎面合并成一个几何面，或把首尾相连的碎线合并成一条几何线；关联时可以整体当作目标">合并所选几何面 / 线</button></div>
+            <p class="hint">在“选择”面板里打开几何面或几何线，选中至少 2 个碎面，或至少 2 条首尾相连的线。合并后关联时可以整体当作目标。</p>
+          </fieldset>
+        </div>
+        <div class="task" data-task="display" data-title="显示" hidden>
+          <fieldset><legend>透明度</legend>
+            <div class="row"><label>几何面 <input type="range" id="inGeomAlpha" min="0.05" max="1" step="0.05" value="0.35"></label></div>
+            <div class="row"><label>块面 <input type="range" id="inTopoAlpha" min="0.05" max="1" step="0.05" value="0.25"></label></div>
+            <p class="hint">各类实体的显示开关在左侧“模型管理器”里。</p>
+          </fieldset>
+        </div>
+      </section>
+
+      <section data-panel="block" hidden>
+        <div class="task" data-task="create" data-title="创建块">
+          <fieldset><legend>在几何体上</legend>
+            <div class="row"><label>方式 <select id="selSolidMode"><option value="box">包围盒（不关联）</option><option value="structured">结构块（关联点线面）</option><option value="ogrid">O 型块（圆柱 / 球）</option></select></label></div>
+            <div class="row"><button id="opBlockOnSolid" class="primary">在几何体上建块</button></div>
+            <p class="hint">选中几何体则只对该体；不选则包住全部几何。结构块要求几何体是 8 点 12 线 6 面；O 型块用 O 型切分的比例和层数。</p>
+          </fieldset>
+          <fieldset><legend>按范围</legend>
+            <div class="row grid6">
+              <input id="bx0" value="0" title="X最小"><input id="by0" value="0" title="Y最小"><input id="bz0" value="0" title="Z最小">
+              <input id="bx1" value="1" title="X最大"><input id="by1" value="1" title="Y最大"><input id="bz1" value="1" title="Z最大">
+            </div>
+            <div class="row"><button id="opBlockBox">按范围建块 (最小XYZ / 最大XYZ)</button></div>
+          </fieldset>
+          <fieldset><legend>由顶点</legend>
+            <div class="row"><button id="opBlock8">由所选 8 个顶点建块</button></div>
+          </fieldset>
+        </div>
+        <div class="task" data-task="extrude" data-title="拉伸" hidden>
+          <fieldset><legend>参数</legend>
+            <div class="row"><label>距离 <input id="inExtD" value="1"></label><label>层数 <input id="inExtN" value="5"></label></div>
+            <div class="row"><button id="opExtrude" class="primary">拉伸所选面</button></div>
+            <p class="hint">选外表面的块面，沿法向拉出一层新块。</p>
+          </fieldset>
+        </div>
+        <div class="task" data-task="split" data-title="切分" hidden>
+          <fieldset><legend>沿边切分</legend>
+            <div class="row"><label>比例 <input id="inSplitT" value="0.5"></label><button id="opSplit" class="primary">沿所选边切分</button></div>
+            <div class="row"><button id="opSplitAt">按所选顶点 / 几何实体的位置切分</button></div>
+            <div class="row"><label><input type="checkbox" id="ckSplitOnly">只切所选的块 / 二维面（相邻块不切，变成复合面）</label></div>
+            <p class="hint">在视图里点边的哪个位置，比例就取那个位置；不勾选时切分贯穿整层块。</p>
+          </fieldset>
+          <fieldset><legend>其他切分</legend>
+            <div class="row"><button id="opExtend">延伸切分（块或二维面 + 边上的顶点）</button></div>
+            <div class="row"><button id="opSplitEdgeOnly">只切边（不切块）</button><button id="opJoinEdges">接合 2 条边</button></div>
+            <div class="row"><label>系数 <input id="inUnref" value="2"></label><button id="opUnrefine">反细化（块 + 方向边）</button></div>
+            <p class="hint">反细化后网格在该块处为半共形（有悬挂节点）。</p>
+          </fieldset>
+        </div>
+        <div class="task" data-task="ogrid" data-title="O 型切分 (O-grid)" hidden>
+          <fieldset><legend>参数</legend>
+            <div class="row"><label>比例 <input id="inOgK" value="0.5"></label><label>层数 <input id="inOgN" value="5"></label></div>
+            <div class="row"><label><input type="checkbox" id="ckOgProp">排除面后面的相邻块一起切</label></div>
+            <div class="row"><button id="opOgrid" class="primary">执行</button></div>
+            <p class="hint">选块（可多个）；再选不需要包边的块面作为排除面（可不选）。</p>
+          </fieldset>
+        </div>
+        <div class="task" data-task="delete" data-title="删除" hidden>
+          <fieldset><legend>删除</legend>
+            <div class="row"><button id="opDelete" class="primary">删除所选顶点 / 边 / 面 / 块</button></div>
+            <div class="row"><label><input type="checkbox" id="ckKeepLower">保留低一维的实体（块删后留下面，面删后留下边）</label></div>
+          </fieldset>
+        </div>
+        <div class="task" data-task="merge" data-title="合并" hidden>
+          <fieldset><legend>顶点 / 边 / 面</legend>
+            <div class="row"><button id="opMerge2">合并顶点</button><button id="opFuseEdges">合并 2 条边</button><button id="opFuseFaces">合并 2 个面</button></div>
+            <div class="row"><label><input type="checkbox" id="ckMid">保留的顶点放到中点</label></div>
+            <p class="hint">后选的并入先选的。同一块内合并 2 条边得到三棱柱块，把一个面的 4 个顶点合成 1 个得到四棱锥块。</p>
+          </fieldset>
+          <fieldset><legend>块</legend>
+            <div class="row"><button id="opFuseBlocks">合并 2 个块为 1 个</button><button id="opInsertHole">插入孔（分开所选公共面）</button></div>
+          </fieldset>
+          <fieldset><legend>粘合</legend>
+            <div class="row"><label>容差 <input id="inGlueTol" value="1e-6"></label><button id="opGlue">粘合重合顶点</button></div>
+          </fieldset>
+        </div>
+        <div class="task" data-task="copy" data-title="复制 / 提取" hidden>
+          <fieldset><legend>偏移 dX dY dZ</legend>
+            <div class="row grid3"><input id="inCpX" value="0" title="复制偏移 dX"><input id="inCpY" value="0" title="dY"><input id="inCpZ" value="0" title="dZ"></div>
+            <div class="row"><button id="opCopy" class="primary">复制所选块</button><button id="opExtract">提取所选块</button></div>
+          </fieldset>
+        </div>
+        <div class="task" data-task="group" data-title="分组 / 可见性" hidden>
+          <fieldset><legend>分组</legend>
+            <div class="row"><label>组名 <input id="inGroup" value="PART1" class="wide"></label></div>
+            <div class="row"><button id="opGroup" class="primary">设为该组</button><button id="opGroupAdd">加入</button><button id="opGroupDel">移出</button></div>
+            <p class="hint">对所选顶点 / 边 / 面 / 块生效；一个实体可以属于多个组。块的第一个组决定 BDF 里的 PSOLID，其余组和点线面的组导出为 SET1；块面的组是流体网格的边界区。</p>
+          </fieldset>
+          <fieldset><legend>可见性</legend>
+            <div class="row"><button id="opHide">隐藏所选块</button><button id="opShowAll">显示全部块</button></div>
+          </fieldset>
+        </div>
+      </section>
+
+      <section data-panel="twod" hidden>
+        <div class="task" data-task="v2d" data-title="独立顶点 / 边 / 二维面">
+          <fieldset><legend>顶点 / 边</legend>
+            <div class="row"><button id="opVertex">创建顶点（所选几何点，或“顶点”页的坐标）</button></div>
+            <div class="row"><button id="opEdge">创建边（2 个顶点，或所选几何线）</button></div>
+          </fieldset>
+          <fieldset><legend>二维面</legend>
+            <div class="row"><label>方式 <select id="selFaceMode"><option value="structured">结构面（关联点线面）</option><option value="free">自由面</option><option value="unstructured">非结构面</option></select></label><label><input type="checkbox" id="ckFaceAssoc" checked>关联到面</label></div>
+            <div class="row"><button id="opFace" class="primary">创建二维面（4 个顶点，或所选几何面）</button></div>
+            <p class="hint">二维面的切分、延伸切分、删除、分组、关联、段数都用“分块 / 关联 / 离散”页里同样的按钮。没有块的二维面会划成四边形，导出为 CQUAD4。</p>
+          </fieldset>
+        </div>
+        <div class="task" data-task="ogridf" data-title="面 O 型切分" hidden>
+          <fieldset><legend>执行</legend>
+            <div class="row"><button id="opOgridF" class="primary">对所选二维面做 O 型切分</button></div>
+            <p class="hint">比例和层数用“分块”页 O 型切分的输入；同时选中的边作为不包边的排除边。</p>
+          </fieldset>
+        </div>
+        <div class="task" data-task="revolve" data-title="旋转生成块（绕 X 轴）" hidden>
+          <fieldset><legend>参数</legend>
+            <div class="row"><label>范围 <select id="selRevol"><option value="quarter">1/4 圈</option><option value="half">半圈</option><option value="full">整圈</option></select></label><label>O 型比例 <input id="inRevK" value="1"></label></div>
+            <div class="row"><button id="opRevolve" class="primary">旋转全部二维面生成块</button></div>
+            <p class="hint">可选 1 条边指定 O 型线（之前用切分画在二维面里的那条线）：线上方的面旋转成块，线和轴之间的面变成一个中心块。不选 O 型线时，贴着轴的面旋转成三棱柱退化块。</p>
+          </fieldset>
+        </div>
+      </section>
+
+      <section data-panel="vert" hidden>
+        <div class="task" data-task="coord" data-title="顶点坐标">
+          <fieldset><legend>坐标</legend>
+            <div class="row"><label><input type="checkbox" id="ckX" checked>X <input id="inVX" value="0"></label></div>
+            <div class="row"><label><input type="checkbox" id="ckY" checked>Y <input id="inVY" value="0"></label></div>
+            <div class="row"><label><input type="checkbox" id="ckZ" checked>Z <input id="inVZ" value="0"></label></div>
+            <div class="row"><button id="opSetCoord" class="primary">应用到所选顶点</button></div>
+            <p class="hint">多选顶点时只修改勾选的分量。</p>
+          </fieldset>
+        </div>
+        <div class="task" data-task="drag" data-title="拖动顶点" hidden>
+          <fieldset><legend>拖动</legend>
+            <div class="row"><label><input type="checkbox" id="ckDrag">拖动模式（按住顶点拖动，受关联几何约束）</label></div>
+            <div class="row"><label>拖动方向 <select id="selDragAxis"><option value="-1">屏幕平面</option><option value="0">只沿 X</option><option value="1">只沿 Y</option><option value="2">只沿 Z</option></select></label></div>
+            <div class="row"><label><input type="checkbox" id="ckDragGeom">约束在所选的几何线 / 面上</label></div>
+            <p class="hint">拖动模式下按 x / y / z 键锁定方向，空格恢复屏幕平面。</p>
+          </fieldset>
+        </div>
+        <div class="task" data-task="align" data-title="对齐 / 投影" hidden>
+          <fieldset><legend>对齐</legend>
+            <div class="row"><button id="opAlign">对齐到前两个所选顶点的连线</button></div>
+            <div class="row"><button id="opAlignSurf">对齐到几何面（顶点 + 2 个点定直线 + 几何面）</button></div>
+          </fieldset>
+          <fieldset><legend>投影</legend>
+            <div class="row"><button id="opProject">投影到关联几何 (所选 / 全部)</button></div>
+          </fieldset>
+        </div>
+        <div class="task" data-task="transform" data-title="变换 (所选块，不选则全部)" hidden>
+          <fieldset><legend>平移 dX dY dZ</legend>
+            <div class="row grid3"><input id="inTx" value="0"><input id="inTy" value="0"><input id="inTz" value="0"></div>
+            <div class="row"><button id="opTranslate">平移</button></div>
+          </fieldset>
+          <fieldset><legend>旋转 / 缩放 / 镜像</legend>
+            <div class="row"><label>轴 <select id="inRotAxis"><option>X</option><option>Y</option><option selected>Z</option><option>自定义</option></select></label><label>角度° <input id="inRotAng" value="90"></label><button id="opRotate">旋转</button></div>
+            <div class="row"><label>比例 <input id="inScale" value="2"></label><button id="opScale">缩放</button></div>
+            <div class="row"><label>平面 <select id="inMirror"><option value="0">YZ (X=0)</option><option value="1">ZX (Y=0)</option><option value="2">XY (Z=0)</option><option value="3">自定义法向</option></select></label><button id="opMirror">镜像</button></div>
+            <div class="row"><label>自定义方向 <input id="inRotDir" value="0 0 1" class="wide"></label></div>
+            <div class="row"><label>中心 / 过点 <input id="inCenter" value="0 0 0" class="wide"></label></div>
+            <p class="hint">旋转轴、缩放中心、镜像平面都过“中心 / 过点”。几何不随拓扑移动，被移动实体的几何关联会清除。</p>
+          </fieldset>
+        </div>
+      </section>
+
+      <section data-panel="assoc" hidden>
+        <div class="task" data-task="manual" data-title="手动关联">
+          <fieldset><legend>关联</legend>
+            <div class="row"><label><input type="checkbox" id="ckMove" checked>同时把顶点移到几何上</label></div>
+            <div class="row"><button id="opAssoc" class="primary">所选拓扑 → 所选几何</button><button id="opUnassoc">取消关联</button></div>
+            <p class="hint">顶点→点/线/面，边→线/面，块面→面。先选拓扑实体，再在“选择”面板里打开几何类型选 1 个几何实体。</p>
+          </fieldset>
+        </div>
+        <div class="task" data-task="auto" data-title="自动关联" hidden>
+          <fieldset><legend>参数</legend>
+            <div class="row"><label>容差 <input id="inAssocTol" value=""></label></div>
+          </fieldset>
+          <fieldset><legend>执行</legend>
+            <div class="row"><button id="opAutoV">顶点 → 最近几何</button></div>
+            <div class="row"><button id="opAutoE">边 → 线/面 (按端点关联)</button></div>
+            <div class="row"><button id="opAutoF">面 → 面 (按边关联)</button></div>
+            <div class="row"><button id="opAutoAll" class="primary">一键：外表面全部自动关联</button></div>
+            <p class="hint">不选实体时作用于全部外表面实体。</p>
+          </fieldset>
+        </div>
+        <fieldset class="always"><legend>颜色</legend>
+          <p class="legend"><i style="background:#e03131"></i>关联到点 <i style="background:#2f9e44"></i>关联到线 <i style="background:#1098ad"></i>关联到面 <i style="background:#364fc7"></i>未关联</p>
+        </fieldset>
+      </section>
+
+      <section data-panel="disc" hidden>
+        <div class="task" data-task="count" data-title="段数">
+          <fieldset><legend>段数</legend>
+            <div class="row"><label>默认段数 <input id="inDefN" value="10"></label><button id="opDefN">应用</button></div>
+            <div class="row"><label>所选边段数 <input id="inEdgeN" value="10"></label><button id="opEdgeN">应用</button></div>
+            <p class="hint">段数自动传播到同一层的所有平行边。</p>
+          </fieldset>
+          <fieldset><legend>按尺寸</legend>
+            <div class="row"><label>单元尺寸 <input id="inSize" value=""></label><button id="opSize">按尺寸设段数</button></div>
+          </fieldset>
+        </div>
+        <div class="task" data-task="law" data-title="节点分布律" hidden>
+          <fieldset><legend>分布</legend>
+            <div class="row"><label>类型 <select id="inLaw">
+              <option value="uni">均匀</option><option value="geo">等比</option><option value="bigeo">双向等比</option>
+              <option value="hyp">双曲 (首末长度)</option><option value="beta">Beta 壁面加密</option></select></label></div>
+            <div class="row"><label>公比 <input id="inLawR" value="1.2"></label><label>末端公比 <input id="inLawR2" value="1.2"></label></div>
+            <div class="row"><label>首长 <input id="inLawS1" value="0.01"></label><label>末长 <input id="inLawS2" value="0.01"></label></div>
+            <div class="row"><label>Beta <input id="inLawB" value="1.05"></label><label><input type="checkbox" id="ckLawPar" checked>平行边同步</label></div>
+            <div class="row"><button id="opLaw" class="primary">应用到所选边</button><button id="opLawRev">反向</button></div>
+            <p class="hint">分布从点边时离得近的那个端点起算；在模型管理器里勾选“边节点”可直接看到效果。</p>
+          </fieldset>
+        </div>
+      </section>
+
+      <section data-panel="mesh" hidden>
+        <div class="task" data-task="generate" data-title="生成网格">
+          <fieldset><legend>生成</legend>
+            <div class="row"><button id="opMesh" class="primary">生成六面体网格</button><button id="opMeshClear">清除</button></div>
+            <p class="hint">选中块则只划分所选块。算法同 Magix3D：边按曲线参数布点 → 面超限插值后投影 → 块三维超限插值。</p>
+          </fieldset>
+          <fieldset><legend>光顺</legend>
+            <div class="row"><label>迭代 <input id="inSmooth" value="5"></label><button id="opSmooth">拉普拉斯光顺</button></div>
+          </fieldset>
+        </div>
+        <div class="task" data-task="quality" data-title="质量 (缩放雅可比) 与贴面误差" hidden>
+          <fieldset><legend>统计</legend>
+            <pre id="qualText">尚未生成网格</pre>
+            <div id="qualHist"></div>
+          </fieldset>
+          <fieldset><legend>显示</legend>
+            <div class="row"><label>着色 <select id="inColor"><option value="q">质量</option><option value="b">块</option><option value="n">单色</option></select></label></div>
+            <div class="row"><label>只显示质量 &lt; <input id="inQThr" value="1"></label><button id="opQThr">应用</button></div>
+          </fieldset>
+        </div>
+        <div class="task" data-task="clip" data-title="剖切查看" hidden>
+          <fieldset><legend>剖切</legend>
+            <div class="row"><label>轴 <select id="inClipAxis"><option value="-1">关</option><option value="0">X</option><option value="1">Y</option><option value="2">Z</option></select></label><input type="range" id="inClip" min="0" max="1" step="0.01" value="0.5"></div>
+          </fieldset>
+        </div>
+      </section>
+
+      <section data-panel="export" hidden>
+        <div class="task" data-task="bdf" data-title="Nastran BDF / VTK">
+          <fieldset><legend>材料</legend>
+            <div class="row"><label>E <input id="inE" value="2.1+5"></label><label>ν <input id="inNu" value="0.3"></label><label>ρ <input id="inRho" value="7.85-9"></label></div>
+          </fieldset>
+          <fieldset><legend>导出</legend>
+            <div class="row"><button id="opBDF" class="primary">导出 BDF</button><button id="opVTK">导出 VTK</button></div>
+            <p class="hint">GRID* 大字段 + CHEXA；每个分组一个 PSOLID。退化块的单元导出为 CPENTA / CPYRAM，二维面导出为 CQUAD4 + PSHELL，其余分组导出为 SET1。</p>
+          </fieldset>
+        </div>
+        <div class="task" data-task="cfd" data-title="流体网格（Fluent MSH / CGNS）" hidden>
+          <fieldset><legend>参数</legend>
+            <div class="row"><label>缩放系数 <input id="inCfdScale" value="1" title="坐标乘以该系数后写出；模型单位是 mm 而求解器按 m 读取时填 0.001"></label></div>
+          </fieldset>
+          <fieldset><legend>导出</legend>
+            <div class="row"><button id="opMSH" class="primary">导出 MSH</button><button id="opCGNS">导出 CGNS</button></div>
+            <p class="hint">边界区取自块面的分组（“分块”页：选中面，填组名，设为该组），组名含 inlet / outlet / sym 的分别导出为速度进口 / 压力出口 / 对称面，其余和未分组的外表面都是壁面，类型可以在 Fluent 里再改。块的第一个组是单元区。MSH 是 Fluent 的 ASCII 网格（File → Read → Mesh），CGNS 是 ADF 格式的非结构网格（File → Import → CGNS → Mesh）。独立的二维面不导出。</p>
+          </fieldset>
+        </div>
+        <div class="task" data-task="session" data-title="会话" hidden>
+          <fieldset><legend>会话文件</legend>
+            <div class="row"><button id="opSave" class="primary">保存会话 (.json)</button><button id="opOpen">打开会话</button></div>
+            <p class="hint">会话内含原始几何文件和全部分块、关联、离散设置。</p>
+          </fieldset>
+        </div>
+      </section>
+
+      <section data-panel="script" hidden>
+        <div class="task" data-task="editor" data-title="脚本">
+          <fieldset><legend>编辑</legend>
+            <div class="row"><label>示例 <select id="selScript"><option value="">选择…</option></select></label><button id="btnScriptOpen">打开…</button><button id="btnScriptSave">保存</button></div>
+            <textarea id="scriptText" spellcheck="false" placeholder="JavaScript 脚本，例如：&#10;bh.reset();&#10;await bh.importStep('bh_hollow_box.step');&#10;const b = bh.blockOnSolid('V0');"></textarea>
+            <div class="row"><button id="btnScriptRun" class="primary" title="Ctrl+Enter">运行脚本</button><button id="btnScriptApi">接口列表</button></div>
+          </fieldset>
+          <fieldset><legend>输出</legend>
+            <pre id="scriptOut"></pre>
+          </fieldset>
+        </div>
+        <div class="task" data-task="record" data-title="操作录制" hidden>
+          <fieldset><legend>录制的脚本</legend>
+            <p class="hint">界面上的每一步操作都记成一行脚本，可以直接回放。导入的文件按文件名引用：示例模型和本次打开程序后导入过的文件可用。</p>
+            <textarea id="scriptRec" readonly spellcheck="false"></textarea>
+            <div class="row"><button id="btnRecCopy">复制到编辑器</button><button id="btnRecSave">保存</button><button id="btnRecClear">清空</button></div>
+          </fieldset>
+        </div>
+      </section>
+
+          </div>
+        </div>
+
+        <div id="filters" class="fpanel">
+          <div class="fhead"><span class="grip"></span><b>选择</b><span class="grow"></span><button id="btnFiltMin" title="折叠">–</button></div>
+          <div class="fbody">
+            <fieldset><legend>拓扑</legend>
+              <div class="fbtns">
+                <button data-f="tv" class="on" title="块顶点 (1)">顶点</button>
+                <button data-f="te" class="on" title="块边 (2)">边</button>
+                <button data-f="tf" class="on" title="块面 (3)">块面</button>
+                <button data-f="tb" title="块 (4)">块</button>
+              </div>
+            </fieldset>
+            <fieldset><legend>几何</legend>
+              <div class="fbtns">
+                <button data-f="gp" title="几何点 (5)">几何点</button>
+                <button data-f="gc" title="几何线 (6)">几何线</button>
+                <button data-f="gs" title="几何面 (7)">几何面</button>
+                <button data-f="gv" title="几何体 (8)">几何体</button>
+              </div>
+            </fieldset>
+            <p class="hint">单击加入 / 移出选择，点空白处或 Esc 清空；数字键 1–8 切换类型。</p>
+          </div>
+        </div>
       </div>
+
       <div id="playbar" hidden>
         <div class="pbrow">
           <b>步骤回放</b>
@@ -322,28 +657,19 @@ pre { margin: 0; white-space: pre-wrap; font: 12px/1.5 Consolas, "Microsoft YaHe
         </div>
         <div class="pbrow"><span id="pbInfo"></span><code id="pbLine"></code></div>
       </div>
-      <div id="status"></div>
+      <canvas id="triad" width="96" height="96"></canvas>
       <div id="drop">松开以导入几何文件</div>
     </div>
-
-    <aside id="right">
-      <h4>已选 <span id="selCount"></span></h4>
-      <div id="selList"></div>
-      <h4>信息</h4>
-      <pre id="info">未选择</pre>
-      <h4>块列表</h4>
-      <div id="blockList"></div>
-      <h4>操作记录</h4>
-      <div id="log"></div>
-    </aside>
   </div>
+  <footer id="statusbar"><span id="status"></span><span class="grow"></span><span id="stCounts"></span></footer>
 </div>
 <div id="help" hidden>
   <div class="box">
     <h3>操作说明</h3>
-    <p><b>视图</b>：左键拖动旋转，右键或 Shift+左键拖动平移，滚轮缩放。</p>
-    <p><b>选择</b>：单击实体加入/移出选择，点空白处或 Esc 清空。视图上方的过滤器决定能选中哪类实体（数字键 1–8 切换）。</p>
-    <p><b>流程</b>：导入几何 → 在几何体上建块 → 切分 / O 型切分 / 删除块，让块结构贴合形状 → 把顶点、边、面关联到几何 → 设置段数与分布 → 生成网格 → 检查质量 → 导出 BDF。</p>
+    <p><b>视图</b>：左键拖动旋转，右键或 Shift+左键拖动平移，滚轮缩放。视图左边的竖排按钮切换视角。</p>
+    <p><b>选择</b>：单击实体加入/移出选择，点空白处或 Esc 清空。“选择”面板决定能选中哪类实体（数字键 1–8 切换）。</p>
+    <p><b>操作</b>：上方的页签对应流程的各个阶段，点功能区的图标在视图左上角打开对应的操作面板。</p>
+    <p><b>流程</b>：导入几何 → 在几何体上建块 → 切分 / O 型切分 / 删除块，让块结构贴合形状 → 把顶点、边、面关联到几何 → 设置段数与分布 → 生成网格 → 检查质量 → 导出。</p>
     <p><b>共形</b>：所有块共用顶点，切分会贯穿整层块，段数按层自动保持一致。</p>
     <p><b>脚本</b>：“脚本”页可以写 JavaScript 脚本驱动全部操作（接口见“接口列表”），界面操作会自动录制成脚本。</p>
     <p><b>步骤回放</b>：每执行一步操作或一条脚本命令都会存一份快照。视图下方的回放条可以逐步查看块结构是怎么一步步切出来的，橙色标出这一步新增或改动的边、顶点和面。</p>
@@ -402,7 +728,7 @@ window.BH_TEST_STEP['pipetee.stp']="SVNPLTEwMzAzLTIxOw0KSEVBREVSOw0KRklMRV9ERVND
 
 </script>
 <script>
-window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step：O 型切分 → 删中心块 → 孔壁关联圆柱 → 网格 → BDF\nbh.reset();\nawait bh.importStep('bh_hollow_box.step');\n\nconst b = bh.blockOnSolid('V0');\nconst og = bh.ogrid([b], [bh.faceAt([0.5, 0.5, 1]), bh.faceAt([0.5, 0.5, 0])], 0.5, 5);\nbh.deleteBlocks(og.inner);\n\nconst hole = bh.boundaryFaces(c => Math.hypot(c[0] - 0.5, c[1] - 0.5) < 0.3);\nconst cyl = bh.surfaces({ type: 'cyl' })[0];\nbh.associate(hole, cyl, true);\n\nconst m = bh.mesh();\nconst dev = bh.surfaceDeviation();\nbh.print('块 ' + bh.counts().blocks + '，六面体 ' + m.hexa + '，节点 ' + m.nodes + '，最小质量 ' + m.qmin.toFixed(3) + '，平均 ' + m.qavg.toFixed(3) + '，负体积 ' + m.negative);\nbh.print('孔壁节点到圆柱面最大偏差 ' + dev.max.toExponential(2) + '（' + dev.nodes + ' 个节点）');\nbh.assert(m.hexa === 2000 && m.nodes === 2640, '与 Magix3D 同流程结果一致（2000 六面体 / 2640 节点）');\nbh.assert(m.negative === 0, '没有负体积单元');\nbh.assert(dev.max < 1e-9, '孔壁节点在圆柱面上（偏差 < 1e-9）');\nbh.exportBDF('bh_hollow_box.bdf');\n", "02_三通_不等径.js": "// 不等径三通 bh_tee.step：主管沿 X（r=0.5），支管沿 +Z（r=0.35）\nbh.reset();\nawait bh.importStep('bh_tee.step');\nconst rb = 0.35;\n\n// 主管一个块，在支管两侧各切一刀，中间块的顶面拉伸成支管块\nbh.block([-2, -0.5, -0.5], [2, 0.5, 0.5]);\nfor (const x of [-rb, rb]) bh.splitAt(bh.edgeAt([x, -0.5, -0.5]), [x, -0.5, -0.5]);\nbh.extrude(bh.faceAt([0, 0, 0.5]), 1.5, 8);\n\n// 支管根部 4 个顶点和 4 条边贴到相贯线上\nconst curve = bh.curves({ type: 'poly' })[0];\nconst jv = [[-rb, -0.5], [rb, -0.5], [rb, 0.5], [-rb, 0.5]].map(([x, y]) => bh.vertexAt([x, y, 0.5]));\nbh.associate(jv, curve, true);\nbh.associate(jv.map((v, i) => bh.edgeBetween(v, jv[(i + 1) % 4])), curve);\n\n// 侧面贴到两个圆柱面\nconst isEnd = c => Math.abs(Math.abs(c[0]) - 2) < 1e-6 || Math.abs(c[2] - 2) < 1e-6;\nconst side = bh.boundaryFaces(c => !isEnd(c));\nconst mainFaces = side.filter(f => bh.center(f)[2] < 0.6), branchFaces = side.filter(f => bh.center(f)[2] >= 0.6);\nbh.associate(mainFaces, bh.surfaces({ type: 'cyl', axis: 'x' })[0], true);\nbh.associate(branchFaces, bh.surfaces({ type: 'cyl', axis: 'z' })[0], true);\n\n// 全部块做 O 型切分，三个端面不包边\nbh.ogrid(bh.blocks(), bh.boundaryFaces(isEnd), 0.55, 4);\n\nconst m = bh.mesh();\nconst dev = bh.surfaceDeviation();\nbh.print('块 ' + bh.counts().blocks + '，六面体 ' + m.hexa + '，节点 ' + m.nodes + '，最小质量 ' + m.qmin.toFixed(3) + '，平均 ' + m.qavg.toFixed(3) + '，负体积 ' + m.negative);\nbh.print('壁面节点到圆柱面最大偏差 ' + dev.max.toExponential(2) + '（' + dev.nodes + ' 个节点）');\nbh.assert(m.negative === 0, '没有负体积单元');\nbh.assert(dev.max < 5e-5, \"壁面节点在圆柱面上（偏差 < 5e-5，即半径的 1e-4）\");\nbh.exportBDF('bh_tee.bdf');\n", "03_三通_等径.js": "// 等径三通 bh_tee_equal.step：主管沿 X，支管沿 +Z，半径都是 0.5\n// 相贯线在 (0, ±0.5, 0) 处有尖点，所以在 x=0 再切一刀，让块顶点落在尖点上\nbh.reset();\nawait bh.importStep('bh_tee_equal.step');\nconst R = 0.5, xs = R * Math.cos(Math.PI / 6), ys = R * Math.sin(Math.PI / 6);   // 支管截面上每 60° 放一个顶点\n\nbh.block([-2, -R, -R], [2, R, R]);\nfor (const x of [-xs, 0, xs]) bh.splitAt(bh.edgeAt([x, -R, -R]), [x, -R, -R]);\nbh.extrude(bh.faceAt([-xs / 2, 0, R]), 1.5, 8);\nbh.extrude(bh.faceAt([xs / 2, 0, R]), 1.5, 8);\nbh.print('粘合两个支管块：' + bh.glue(1e-6) + ' 对顶点');\nbh.setN([bh.edgeAt([-xs / 2, -R, -R]), bh.edgeAt([xs / 2, -R, -R])], 4);   // 支管下方两段各 4 格\n\nconst curve = bh.curves({ type: 'poly' })[0];\nconst kink = {}, corner = {};\nfor (const sy of [-1, 1]) {\n  kink[sy] = bh.vertexAt([0, sy * R, R]);\n  bh.moveVertex(kink[sy], [0, sy * R, 0]);\n  for (const sx of [-1, 1]) {\n    const v = corner[sx + ',' + sy] = bh.vertexAt([sx * xs, sy * R, R]);\n    bh.moveVertex(v, [sx * xs, sy * ys, Math.sqrt(R * R - ys * ys)]);\n  }\n}\nbh.associate([kink[-1], kink[1], ...Object.values(corner)], curve, true);\nconst je = [];\nfor (const sy of [-1, 1]) for (const sx of [-1, 1]) je.push(bh.edgeBetween(kink[sy], corner[sx + ',' + sy]));\nfor (const sx of [-1, 1]) je.push(bh.edgeBetween(corner[sx + ',-1'], corner[sx + ',1']));\nbh.associate(je, curve);\n\nconst isEnd = c => Math.abs(Math.abs(c[0]) - 2) < 1e-6 || Math.abs(c[2] - 2) < 1e-6;\nconst side = bh.boundaryFaces(c => !isEnd(c));\nconst mainFaces = side.filter(f => bh.center(f)[2] < 0.6), branchFaces = side.filter(f => bh.center(f)[2] >= 0.6);\nbh.associate(mainFaces, bh.surfaces({ type: 'cyl', axis: 'x' })[0], true);\nbh.associate(branchFaces, bh.surfaces({ type: 'cyl', axis: 'z' })[0], true);\n\nbh.ogrid(bh.blocks(), bh.boundaryFaces(isEnd), 0.55, 4);\n\nconst m = bh.mesh();\nconst dev = bh.surfaceDeviation();\nbh.print('块 ' + bh.counts().blocks + '，六面体 ' + m.hexa + '，节点 ' + m.nodes + '，最小质量 ' + m.qmin.toFixed(3) + '，平均 ' + m.qavg.toFixed(3) + '，负体积 ' + m.negative);\nbh.print('壁面节点到圆柱面最大偏差 ' + dev.max.toExponential(2) + '（' + dev.nodes + ' 个节点）');\nbh.exportBDF('bh_tee_equal.bdf');\nbh.assert(m.negative === 0, '没有负体积单元');\nbh.assert(dev.max < 5e-5, \"壁面节点在圆柱面上（偏差 < 5e-5，即半径的 1e-4）\");\n", "04_pipetee.js": "// pipetee.stp：主管沿 Z（r=50，z=-450…250），支管沿 +Y（r=40，到 y=250）\n// 圆柱面在 STEP 里被分成两半，相贯线也是两段，在 z=0 处接于两个几何点，所以在 z=0 也切一刀\nbh.reset();\nawait bh.importStep('pipetee.stp');\nconst R = 50, rb = 40, z0 = -450, z1 = 250, yTop = 250;\nconst qx = rb * Math.cos(Math.PI / 3), qz = rb * Math.sin(Math.PI / 3);   // 支管截面上每 60° 放一个顶点\n\nbh.block([-R, -R, z0], [R, R, z1]);\nfor (const z of [-qz, 0, qz]) bh.splitAt(bh.edgeAt([-R, -R, z]), [-R, -R, z]);\nbh.extrude(bh.faceAt([0, R, -qz / 2]), yTop - R, 10);\nbh.extrude(bh.faceAt([0, R, qz / 2]), yTop - R, 10);\nbh.print('粘合两个支管块：' + bh.glue(1e-6) + ' 对顶点');\n\n// 支管根部：z=0 的两个顶点放到几何点上，其余四个放到相贯线上\nconst yq = Math.sqrt(R * R - qz * qz), mid = {}, corner = {};\nfor (const sx of [-1, 1]) {\n  mid[sx] = bh.vertexAt([sx * R, R, 0]);\n  bh.associate(mid[sx], bh.pointAt([sx * rb, 30, 0]), true);\n}\nfor (const sz of [-1, 1]) {\n  const curve = bh.curveAt([0, 30, sz * rb]);\n  for (const sx of [-1, 1]) {\n    const v = corner[sx + ',' + sz] = bh.vertexAt([sx * R, R, sz * qz]);\n    bh.moveVertex(v, [sx * qx, yq, sz * qz]);\n    bh.associate(v, curve, true);\n  }\n  bh.associate([bh.edgeBetween(corner['-1,' + sz], corner['1,' + sz]),\n    bh.edgeBetween(corner['-1,' + sz], mid[-1]), bh.edgeBetween(corner['1,' + sz], mid[1])], curve);\n}\n\nconst isEnd = c => Math.abs(c[2] - z0) < 1e-6 || Math.abs(c[2] - z1) < 1e-6 || Math.abs(c[1] - yTop) < 1e-6;\nconst side = bh.boundaryFaces(c => !isEnd(c));\nconst mainFaces = side.filter(f => bh.center(f)[1] < 60), branchFaces = side.filter(f => bh.center(f)[1] >= 60);\n// 解析投影不看裁剪边界，主管两半是同一个圆柱，统一关联到没开孔的那一半\nconst mainCyl = bh.surfaces({ type: 'cyl', axis: 'z' }).find(s => bh.center(s)[1] < 0);\nbh.associate(mainFaces, mainCyl, true);\nfor (const s of bh.surfaces({ type: 'cyl', axis: 'y' })) {\n  const sz = Math.sign(bh.center(s)[2]);\n  bh.associate(branchFaces.filter(f => Math.sign(bh.center(f)[2]) === sz), s, true);\n}\n\nbh.setSize(12);\nbh.ogrid(bh.blocks(), bh.boundaryFaces(isEnd), 0.55, 4);\n\n// 流体边界：端面按组名导出为进口 / 出口，没有分组的外表面在导出时自动归为壁面\nbh.setGroup(bh.boundaryFaces(c => Math.abs(c[2] - z0) < 1e-6), 'inlet_main');\nbh.setGroup(bh.boundaryFaces(c => Math.abs(c[1] - yTop) < 1e-6), 'inlet_branch');\nbh.setGroup(bh.boundaryFaces(c => Math.abs(c[2] - z1) < 1e-6), 'outlet');\n\nconst m = bh.mesh();\nconst dev = bh.surfaceDeviation();\nbh.print('块 ' + bh.counts().blocks + '，六面体 ' + m.hexa + '，节点 ' + m.nodes + '，最小质量 ' + m.qmin.toFixed(3) + '，平均 ' + m.qavg.toFixed(3) + '，负体积 ' + m.negative);\nbh.print('壁面节点到圆柱面最大偏差 ' + dev.max.toExponential(2) + '（' + dev.nodes + ' 个节点，主管半径 50）');\n// 模型单位是 mm，Fluent 按 m 读取，所以乘 0.001\nconst cfd = bh.exportMSH('pipetee.msh', { scale: 0.001 });\nbh.exportCGNS('pipetee.cgns', { scale: 0.001 });\nbh.print('流体网格边界：' + cfd.boundaries.map(b => b.name + ' ' + b.type + ' ' + b.faces + ' 个面').join('，'));\nbh.exportBDF('pipetee.bdf');\nbh.assert(cfd.boundaries.length === 4 && cfd.boundaries.every(b => b.faces > 0), '3 个进出口加壁面');\nbh.assert(m.negative === 0, '没有负体积单元');\nbh.assert(dev.max < 1e-2, '壁面节点在圆柱面上（偏差 < 0.01）');\n", "05_弯肘流道_draft.js": "// draft.STEP：弯肘形流道，单位 mm。小圆口在上（z=-127.48，r=125，轴线沿 Z），向下经锥段进入弯肘段转向 -Y，\n// 再经扁平扩散段到大圆口（y=-2307.93，r≈273.3）。\n// 壁面在 STEP 里是 35 个碎面：这里把它们合并成一个几何面，块的侧面整体贴到它上面，碎边不参与分块。\n// 分块方式和三通一样：一串块沿流向排开 → 侧面关联壁面 → 整体做 O 型切分，两个端口不包边。\nbh.reset();\nawait bh.importStep('draft.STEP', { deflection: 0.0001 });\nconst q = Math.SQRT1_2, U = [1, 0, 0];\nconst mid = (a, b) => V.lerp(a, b, 0.5);\n\n// ---------- 几何：两个端口是平面，其余全是壁面 ----------\nconst planes = bh.surfaces({ type: 'plane' }).map(s => bh.surfaceInfo(s));\nconst capA = planes.find(i => i.center[2] > -130).name;                              // 小圆口\nconst capB = planes.reduce((a, b) => (a.center[1] < b.center[1] ? a : b)).name;      // 大圆口\n// 弯肘段在对称面 x=0 上的外侧、内侧两条母线，合并壁面之前先取样，用它们定中心线和各截面的朝向\nconst sample = (a, b) => {\n  const pa = bh.pointAt(a), pb = bh.pointAt(b), M = 400;\n  const c = bh.curves(i => i.ends.includes(pa) && i.ends.includes(pb))[0];\n  const flip = V.dist(bh.curvePoint(c, 0), a) > V.dist(bh.curvePoint(c, 1), a);\n  const P = Array.from({ length: M + 1 }, (_, k) => bh.curvePoint(c, flip ? 1 - k / M : k / M));\n  return P.map((p, k) => ({ p, t: V.norm(V.sub(P[Math.min(M, k + 1)], P[Math.max(0, k - 1)])) }));\n};\nconst outer = sample([0, 172.235, -686.857], [0, -999.747, -1214.7]);\nconst inner = sample([0, -179.812, -592.527], [0, -999.747, -911.661]);\n// 内侧每个点配一个外侧点，使连线垂直于两处切向的平分方向（截面大致垂直于流向）；两端按模型自带的截面\nconst pairs = [];\nfor (let i = 0, j = 0; i < inner.length; i++) {\n  if (i === inner.length - 1) j = outer.length - 1;\n  else if (i > 0) while (j < outer.length - 1 && V.dot(V.sub(outer[j].p, inner[i].p), V.add(inner[i].t, outer[j].t)) < 0) j++;\n  pairs.push({ pi: inner[i].p, po: outer[j].p, c: mid(inner[i].p, outer[j].p) });\n}\nconst arc = [0];\nfor (let i = 1; i < pairs.length; i++) arc.push(arc[i - 1] + V.dist(pairs[i - 1].c, pairs[i].c));\nconst elbow = [0, 0.2, 0.4, 0.6, 0.8, 1].map(s => Object.assign({ s }, pairs[arc.findIndex(x => x >= s * arc[arc.length - 1] - 1e-9)]));\n\nconst wall = bh.joinSurfaces(bh.surfaces().filter(s => s !== capA && s !== capB));\nconst rimA = bh.joinCurves(bh.surfaceInfo(capA).curves);\nconst rimB = bh.joinCurves(bh.surfaceInfo(capB).curves);\nbh.print('壁面 ' + wall + '（' + bh.surfaceInfo(wall).parts.length + ' 个碎面合并），小口边线 ' + rimA + '，大口边线 ' + rimB);\n\n// ---------- 截面：中心 c、截面内指向弯肘内侧的方向 w、半高 h；半宽 W 在壁面上量 ----------\n// 截面按跑道形看待（圆是 W=h 的特例），4 个角点放在两端半圆的 45° 处：x 方向 a=(W-h)+h/√2，w 方向 b=h/√2\nconst S = [];\nconst section = (c, w, h) => {\n  const W = Math.max(h, Math.abs(bh.closestOn(wall, V.add(c, V.mul(U, 3 * h))).p[0]));\n  S.push({ c, w, a: W - h + h * q, b: h * q });\n};\nsection([0, 0, -127.479], [0, -1, 0], 125);                                            // 小圆口\nsection([0, 0, -501.856], [0, -1, 0], 170.44);                                         // 锥段末端\nfor (const e of elbow) section(e.c, V.norm(V.sub(e.pi, e.po)), V.dist(e.pi, e.po) / 2);   // 弯肘段：圆 → 跑道形\nconst cD = S[S.length - 1].c, cE = [0, -1895.85, -979.7545];\nsection(mid(cD, cE), [0, 0, 1], (151.518 + 234.9455) / 2);                             // 扁平扩散段中间\nsection(cE, [0, 0, 1], 234.9455);                                                      // 跑道形末端\nsection([0, -2307.93, -941.39], [0, 0, 1], 273.31);                                    // 大圆口\n\n// ---------- 一串块：先建一个长条块，按截面数切开，再把每一圈 4 个顶点搬到壁面上 ----------\nconst n = S.length - 1, sgn = [[-1, -1], [1, -1], [1, 1], [-1, 1]];\nbh.block([-1, -1, 0], [1, 1, n]);\nfor (let i = 1; i < n; i++) bh.splitAt(bh.edgeAt([-1, -1, i]), [-1, -1, i]);\nconst ring = S.map((s, i) => sgn.map(([sx, sy]) => bh.vertexAt([sx, sy, i])));\nS.forEach((s, i) => sgn.forEach(([sx, sy], k) => {\n  const guess = V.add(s.c, V.add(V.mul(U, sx * s.a), V.mul(s.w, sy * s.b)));\n  bh.moveVertex(ring[i][k], bh.closestOn(i === 0 ? rimA : i === n ? rimB : wall, guess).p);\n}));\n\n// ---------- 关联：端口一圈贴边线，侧面贴壁面，端面贴端口平面 ----------\nconst ringEdges = r => r.map((v, k) => bh.edgeBetween(v, r[(k + 1) % 4]));\nbh.associate(ring[0].concat(ringEdges(ring[0])), rimA, true);\nbh.associate(ring[n].concat(ringEdges(ring[n])), rimB, true);\nconst endA = bh.faceAt(V.mean(ring[0].map(v => bh.pos(v)))), endB = bh.faceAt(V.mean(ring[n].map(v => bh.pos(v))));\nbh.associate(bh.boundaryFaces().filter(f => f !== endA && f !== endB), wall, true);\nbh.associate(endA, capA, false);\nbh.associate(endB, capB, false);\n\n// ---------- O 型切分（两个端口不包边），贴壁一层加密 ----------\nbh.setSize(30);\nconst v0 = ring[0][0], edgesAt = v => bh.edges().filter(e => e.slice(1).split('-').includes(v.slice(1)));\nconst before = edgesAt(v0);\nbh.ogrid(bh.blocks(), [endA, endB], 0.6, 6);\nconst radial = edgesAt(v0).find(e => !before.includes(e));                              // 壁面顶点到内圈顶点的那条边\nbh.setLaw(radial, { type: 'geo', r: 1.25 }, { parallel: true, from: v0 });\n\nconst m = bh.mesh();\nconst dev = bh.surfaceDeviation();\nbh.print('块 ' + bh.counts().blocks + '，六面体 ' + m.hexa + '，节点 ' + m.nodes + '，最小质量 ' + m.qmin.toFixed(3) + '，平均 ' + m.qavg.toFixed(3) + '，负体积 ' + m.negative);\nbh.print('边界节点到关联几何面的最大距离 ' + dev.max.toExponential(2) + ' mm（' + dev.nodes + ' 个节点）');\n// 自由曲面投影到 STEP 的原始几何（B-Rep）。独立核对：在两处已知半径的圆弧上取点，量它们到壁面的距离\n// （按三角化投影时这个数是弦高误差 0.046 mm；圆弧的坐标是从模型上量出来的，只准到千分之几毫米）\nlet chord = 0;\nfor (let k = 0; k < 720; k++) {\n  const t = k * Math.PI / 360;\n  chord = Math.max(chord, bh.closestOn(wall, [125 * Math.cos(t), 125 * Math.sin(t), -132.5]).d);\n  if (Math.cos(t) > 0) for (const sx of [-1, 1]) chord = Math.max(chord, bh.closestOn(wall, [sx * (179.499 + 151.518 * Math.cos(t)), -999.747, -1063.1805 + 151.518 * Math.sin(t)]).d);\n}\nbh.print('已知半径的圆弧（r=125 圆柱段、弯肘出口 r=151.5）上的抽样点到壁面的距离最大 ' + chord.toFixed(3) + ' mm');\nbh.exportBDF('draft.bdf');\nbh.assert(m.negative === 0, '没有负体积单元');\nbh.assert(dev.max < 1e-6, '边界节点在原始几何面上（偏差 < 1e-6 mm）');\nbh.assert(chord < 0.01, '壁面投影用的是原始几何而不是三角化（抽样点距离 < 0.01 mm）');\n", "06_弯肘流道_draft_保留截面线.js": "// draft.STEP 优化版：沿流道方向的特征线去掉，其余（绕流道一圈的截面特征线）保留。\n// 做法：从小圆口出发一圈一圈往下游数，壁面自然分成若干\"环带\"。同一环带里两个面之间的线就是沿流向的特征线，\n// 把这一带的面合并成一个几何面，线随之消失；相邻两个环带之间的线是截面特征线，合并成一条闭合线保留下来。\n// 分块：每条截面特征线上放一圈 4 个块顶点，这一圈块边关联到特征线上；长的环带中间再加几个截面。\n// 每个块的侧面只关联它所在环带的几何面，最后整体做 O 型切分，两个端口不包边。\nbh.reset();\nawait bh.importStep('draft.STEP', { deflection: 0.0001 });\nconst q = Math.SQRT1_2, U = [1, 0, 0], SIZE = 30, PITCH = 260;   // 网格尺寸；环带长度超过 PITCH 就在中间加截面\nconst mid = (a, b) => V.lerp(a, b, 0.5);\n\n// ---------- 几何：两个端口是平面；壁面按环带分组 ----------\nconst planes = bh.surfaces({ type: 'plane' }).map(s => bh.surfaceInfo(s));\nconst capA = planes.find(i => i.center[2] > -130).name;                              // 小圆口\nconst capB = planes.reduce((a, b) => (a.center[1] < b.center[1] ? a : b)).name;      // 大圆口\nconst done = new Set([capA]), loops = [bh.surfaceInfo(capA).curves], bands = [], seams = [];\nfor (;;) {\n  const front = loops[loops.length - 1];\n  const band = [...new Set(front.flatMap(c => bh.curveInfo(c).surfaces))].filter(s => !done.has(s));\n  if (band.includes(capB)) break;\n  if (!band.length) throw new Error('环带没有走到大圆口');\n  band.forEach(s => done.add(s));\n  const cnt = {};\n  for (const s of band) for (const c of bh.surfaceInfo(s).curves) cnt[c] = (cnt[c] || 0) + 1;\n  bands.push(band);\n  seams.push(Object.keys(cnt).filter(c => cnt[c] === 2));                           // 环带内部的线：沿流向，去掉\n  loops.push(Object.keys(cnt).filter(c => cnt[c] === 1 && !front.includes(c)));     // 环带下游一圈：截面特征线，保留\n}\nbh.assert(done.size === bh.surfaces().length - 1, '全部壁面都分进了环带（' + bands.length + ' 个环带，' + bands.map(b => b.length).join('+') + ' 个面）');\nconst nSeam = seams.flat().length, nLoop = loops.flat().length;\nbh.assert(nSeam + nLoop === bh.curves().length, '每条几何线要么沿流向、要么是截面线（' + nSeam + ' + ' + nLoop + ' = ' + bh.curves().length + '）');\n\n// 对称面 x=0 上的沿流向线在合并之前先取样：环带里有内外两条时，用它们定中间截面的中心和朝向\nconst rough = loops.map(l => V.mean(l.map(c => bh.curveInfo(c).center)));\nconst sample = (c, from) => {\n  const M = 400, flip = V.dist(bh.curvePoint(c, 0), from) > V.dist(bh.curvePoint(c, 1), from);\n  const P = Array.from({ length: M + 1 }, (_, k) => bh.curvePoint(c, flip ? 1 - k / M : k / M));\n  return P.map((p, k) => ({ p, t: V.norm(V.sub(P[Math.min(M, k + 1)], P[Math.max(0, k - 1)])) }));\n};\nconst inPlane = c => [0, 0.25, 0.5, 0.75, 1].every(s => Math.abs(bh.curvePoint(c, s)[0]) < 1e-3);\nconst profiles = seams.map((l, i) => l.filter(inPlane).map(c => sample(c, rough[i])));\n\nconst bandS = bands.map(b => (b.length > 1 ? bh.joinSurfaces(b) : b[0]));\nconst loopC = loops.map(l => (l.length > 1 ? bh.joinCurves(l) : l[0]));\nbh.print('去掉沿流向特征线 ' + nSeam + ' 条；保留截面特征线 ' + loopC.length + ' 圈（原 ' + nLoop + ' 段）：' + loopC.join(' '));\n\n// ---------- 截面：中心 c、截面内指向弯肘内侧的方向 w、半宽 W（x 方向）、半高 h（w 方向） ----------\n// 截面按跑道形看待（圆是 W=h 的特例），4 个角点放在两端半圆的 45° 处\nconst corner = (W, h) => (W >= h ? { a: W - h + h * q, b: h * q } : { a: W * q, b: h - W + W * q });\nconst nb = bands.length;\nconst LP = loopC.map(c => Array.from({ length: 720 }, (_, k) => bh.curvePoint(c, k / 720)));\nconst c0 = LP.map(P => V.mean(P));\nconst loopSec = LP.map((P, i) => {\n  const flow = i < nb ? V.sub(c0[i + 1], c0[i]) : V.sub(c0[i], c0[i - 1]);\n  let nr = [0, 0, 0];\n  P.forEach((p, k) => { nr = V.add(nr, V.cross(V.sub(p, c0[i]), V.sub(P[(k + 1) % P.length], c0[i]))); });\n  if (V.dot(nr, flow) < 0) nr = V.mul(nr, -1);\n  const w = V.norm(V.cross(V.norm(nr), U)), ws = P.map(p => V.dot(V.sub(p, c0[i]), w));\n  const lo = Math.min(...ws), hi = Math.max(...ws), W = Math.max(...P.map(p => Math.abs(p[0]))), h = (hi - lo) / 2;\n  const c = V.add([0, c0[i][1], c0[i][2]], V.mul(w, (hi + lo) / 2));\n  return Object.assign({ c, w, h, on: loopC[i] }, corner(W, h));\n});\nconst between = (i, c, w, h) => {                                                    // 环带 i 中间的截面，半宽在环带面上量\n  const W = Math.abs(bh.closestOn(bandS[i], V.add(c, V.mul(U, 3 * h))).p[0]);\n  return Object.assign({ c, w, h, on: bandS[i] }, corner(W, h));\n};\nconst S = [], segBand = [];\nfor (let i = 0; i < nb; i++) {\n  const A = loopSec[i], B = loopSec[i + 1], extra = [];\n  if (profiles[i].length === 2) {\n    // 内侧每个点配一个外侧点，使连线垂直于两处切向的平分方向（截面大致垂直于流向）\n    const side = P => V.dot(V.sub(P[0].p, A.c), A.w), [inner, outer] = side(profiles[i][0]) > side(profiles[i][1]) ? profiles[i] : [profiles[i][1], profiles[i][0]];\n    const pairs = [];\n    for (let k = 0, j = 0; k < inner.length; k++) {\n      if (k === inner.length - 1) j = outer.length - 1;\n      else if (k > 0) while (j < outer.length - 1 && V.dot(V.sub(outer[j].p, inner[k].p), V.add(inner[k].t, outer[j].t)) < 0) j++;\n      pairs.push({ pi: inner[k].p, po: outer[j].p, c: mid(inner[k].p, outer[j].p) });\n    }\n    const arc = [0];\n    for (let k = 1; k < pairs.length; k++) arc.push(arc[k - 1] + V.dist(pairs[k - 1].c, pairs[k].c));\n    const len = arc[arc.length - 1], m = Math.max(1, Math.round(len / PITCH));\n    for (let k = 1; k < m; k++) {\n      const e = pairs[arc.findIndex(x => x >= k / m * len)];\n      extra.push(between(i, e.c, V.norm(V.sub(e.pi, e.po)), V.dist(e.pi, e.po) / 2));\n    }\n  } else {\n    const m = Math.max(1, Math.round(V.dist(A.c, B.c) / PITCH));\n    for (let k = 1; k < m; k++) extra.push(between(i, V.lerp(A.c, B.c, k / m), V.norm(V.lerp(A.w, B.w, k / m)), A.h + (B.h - A.h) * k / m));\n  }\n  for (const s of [A].concat(extra)) { S.push(s); segBand.push(i); }\n}\nS.push(loopSec[nb]);\nbh.print('截面 ' + S.length + ' 个：' + loopC.length + ' 个在特征线上，' + (S.length - loopC.length) + ' 个加在环带中间');\n\n// ---------- 一串块：先建一个长条块，按截面数切开，再把每一圈 4 个顶点搬到特征线或环带面上 ----------\nconst n = S.length - 1, sgn = [[-1, -1], [1, -1], [1, 1], [-1, 1]];\nbh.block([-1, -1, 0], [1, 1, n]);\nfor (let i = 1; i < n; i++) bh.splitAt(bh.edgeAt([-1, -1, i]), [-1, -1, i]);\nconst ring = S.map((s, i) => sgn.map(([sx, sy]) => bh.vertexAt([sx, sy, i])));\nS.forEach((s, i) => sgn.forEach(([sx, sy], k) => {\n  const guess = V.add(s.c, V.add(V.mul(U, sx * s.a), V.mul(s.w, sy * s.b)));\n  bh.moveVertex(ring[i][k], bh.closestOn(s.on, guess).p);\n}));\n\n// ---------- 关联：特征线上的一圈贴特征线，每个块的侧面贴所在环带的面，端面贴端口平面 ----------\nconst ringEdges = r => r.map((v, k) => bh.edgeBetween(v, r[(k + 1) % 4]));\nS.forEach((s, i) => { if (s.on[0] === 'C') bh.associate(ring[i].concat(ringEdges(ring[i])), s.on, true); });\nconst quad = vs => bh.faceAt(V.mean(vs.map(v => bh.pos(v))));\nfor (let i = 0; i < n; i++) {\n  bh.associate([0, 1, 2, 3].map(k => quad([ring[i][k], ring[i][(k + 1) % 4], ring[i + 1][(k + 1) % 4], ring[i + 1][k]])), bandS[segBand[i]], true);\n}\nconst endA = quad(ring[0]), endB = quad(ring[n]);\nbh.associate(endA, capA, false);\nbh.associate(endB, capB, false);\n\n// ---------- O 型切分（两个端口不包边），贴壁加密 ----------\nbh.setSize(SIZE);\nconst v0 = ring[0][0], edgesAt = v => bh.edges().filter(e => e.slice(1).split('-').includes(v.slice(1)));\nconst before = edgesAt(v0);\nbh.ogrid(bh.blocks(), [endA, endB], 0.6, 6);\nconst radial = edgesAt(v0).find(e => !before.includes(e));                              // 壁面顶点到内圈顶点的那条边\nbh.setLaw(radial, { type: 'geo', r: 1.25 }, { parallel: true, from: v0 });\n// 入口两圈特征线之间只有 8~10 mm，比网格尺寸薄：紧跟其后的长段沿流向从薄的一端等比放大，避免尺寸突变\nfor (let i = 1; i < n; i++) {\n  const thin = V.dist(S[i - 1].c, S[i].c), len = V.dist(S[i].c, S[i + 1].c), N = Math.round(len / SIZE);\n  if (!(thin < SIZE / 2 && len > 3 * SIZE)) continue;\n  let lo = 1.0001, hi = 2;\n  for (let it = 0; it < 60; it++) { const r = (lo + hi) / 2; if (len * (r - 1) / (Math.pow(r, N) - 1) > thin) lo = r; else hi = r; }\n  bh.setLaw(bh.edgeBetween(ring[i][0], ring[i + 1][0]), { type: 'geo', r: +lo.toFixed(3) }, { parallel: true, from: ring[i][0] });\n  bh.print('第 ' + (i + 1) + ' 段沿流向等比 ' + lo.toFixed(3) + '（上游薄段厚 ' + thin.toFixed(1) + ' mm）');\n}\n\nconst m = bh.mesh();\nconst dev = bh.surfaceDeviation();\nbh.print('块 ' + bh.counts().blocks + '，六面体 ' + m.hexa + '，节点 ' + m.nodes + '，最小质量 ' + m.qmin.toFixed(3) + '，平均 ' + m.qavg.toFixed(3) + '，负体积 ' + m.negative);\nbh.print('边界节点到所在环带几何面的最大距离 ' + dev.max.toExponential(2) + ' mm（' + dev.nodes + ' 个节点）');\nbh.exportBDF('draft_sections.bdf');\nbh.assert(m.negative === 0, '没有负体积单元');\n// 截面特征线上的节点放在 B-Rep 的边上，draft.STEP 里边和相邻面本身有约 4.5e-4 mm 的缝，偏差就是这个量\nbh.assert(dev.max < 2e-3, '边界节点在所在环带的原始几何面上（偏差 < 2e-3 mm，即模型自身边与面的缝）');\n", "07_蜗壳_case.js": "// 蜗壳（caseinlet.STEP 进口管 + caseoutlet.STEP 螺旋段），单位 mm，两个零件在 y=0 平面对接，这里连成一个共节点的整体网格。\n// 流向：圆形进口（y=600，r=127.5）→ 进口管沿 -y → y=0 → 螺旋段绕 Z 轴顺时针转 333° → 隔舌处的封头。\n// 出口是 r=496.658、高 35.4 的圆柱带（通向固定导叶），沿整个螺旋段和进口管的前 21.7° 都有。\n// 截面形状：一个圆，靠轴一侧被\"座环\"顶进来一块：出口带 E-E，两边各有一圈 R≈9.5 的圆唇（K 是唇的最外点），再经喉部壁面到\n// 与外圆弧相交的棱线 C（进口处夹角约 80°，到隔舌处只剩 30°）。每个截面放 12 个壁面顶点和 2 个内部顶点 X，分成 7 个块：\n//        C+ ──── Q+ ──── D+\n//        │   T1   │   T2   │\n//   E+ ─ K+ ──── X+ ──── R+          S 只在有出口带的截面上（贴着出口带，上下两面是圆唇的下半圈）\n//   │ S  │   M1   │   M2   │          外圆弧被 C Q D R 分成 7 段，每段不超过 45°\n//   E- ─ K- ──── X- ──── R-\n//        │   B1   │   B2   │\n//        C- ──── Q- ──── D-\n// 沿流向排成一串（进口管 12 个截面，螺旋段每 10° 一个，最后几个截面逐步转到封头的斜面上），再整体做 O 型切分；\n// 进口圆面、出口带、封头不包边。贴壁层厚度随截面大小变，在棱线的尖角里收窄。\n// 进口管里隔舌附近的碎面（S4/S5 的舌尖、S8）不单独分块，和圆管壁面合并成一个几何面，块面整体贴上去。\nbh.reset();\nawait bh.importStep('caseinlet.STEP', { deflection: 0.0001 });\nawait bh.importStep('caseoutlet.STEP', { deflection: 0.0001 });\nconst R0 = 496.658, H = 17.7, RAD = Math.PI / 180, SG = [-1, 1];\nconst SIZE = 18;                                                                       // 网格尺寸\n// 贴壁层：壁面函数的配置（水、进口流速约 5 m/s 时 y+≈60）。第一层 0.3，增长率 1.2，10 层，总厚 TBL≈7.8；\n// 截面小或夹角尖、放不下 TBL 的地方整体按比例变薄，层数不变\nconst NL = 10, RATIO = 1.2, H1 = 0.3, TBL = H1 * (Math.pow(RATIO, NL) - 1) / (RATIO - 1);\nconst LF = 0.35;                                                                       // 棱线处辐条长度的上限：到相邻顶点距离的 0.35\nconst cyl = (r, deg, z) => [r * Math.cos(deg * RAD), r * Math.sin(deg * RAD), z];\nconst rad = p => Math.hypot(p[0], p[1]);\nconst [VIN, VSP] = bh.solids();\nconst curveNear = (v, p) => {\n  let best = null, bd = Infinity;\n  for (const c of bh.curves(i => i.solid === v)) { const d = bh.closestOn(c, p).d; if (d < bd) { bd = d; best = c; } }\n  return best;\n};\nconst sample = (c, M) => Array.from({ length: M + 1 }, (_, k) => bh.curvePoint(c, k / M));\nconst on = x => p => bh.closestOn(x, p).p;\n\n// ---------- 进口管的几何 ----------\nconst sIn = bh.surfaces(i => i.solid === VIN).map(s => bh.surfaceInfo(s));\nconst portIn = sIn.find(i => i.type === 'plane' && i.center[1] > 300).name;            // 进口圆面 y=600\nconst stripIn = sIn.find(i => i.type === 'cyl').name;                                  // 出口带（0 ~ 21.7°）\n// 棱线（喉部壁面 / 隔舌面与外壁的交线）有一段合并壁面后会消失，先取样；按 y 排序后可以按 y 插值\nconst ridgeIn = {};\nfor (const s of SG) {\n  const pts = [[458.1, 46.7, s * 53.4], [455.9, 119, s * 54.5], [462, 193.2, s * 66.4]].flatMap(p => sample(curveNear(VIN, p), 300));\n  ridgeIn[s] = pts.sort((a, b) => a[1] - b[1]);\n}\nconst atY = (pts, Y) => {\n  const k = pts.findIndex(p => p[1] >= Y);\n  if (k <= 0) return pts[k < 0 ? pts.length - 1 : 0].slice();\n  const a = pts[k - 1], b = pts[k];\n  return V.lerp(a, b, b[1] > a[1] ? (Y - a[1]) / (b[1] - a[1]) : 0);\n};\n// 壁面分两组合并：y<125 的外壁（S0 S3）一组；其余（圆管 S1 S2、隔舌面 S8、带圆唇的喉部壁面 S4 S5）一组。\n// 这样 y<125 那段棱线和 y=125 的一圈接缝还留着，隔舌附近的碎线（舌尖、隔舌面与圆管的交线）都并掉了\nconst meshIn = sIn.filter(i => i.type === 'mesh'), lowIn = meshIn.filter(i => i.bbox[1][1] < 126 && Math.abs(i.center[2]) > 60).map(i => i.name);\nconst outerLow = bh.joinSurfaces(lowIn), wallIn = bh.joinSurfaces(meshIn.map(i => i.name).filter(x => !lowIn.includes(x)));\nconst rimIn = bh.joinCurves(bh.surfaceInfo(portIn).curves);\nconst Y_SEAM = 125.035, seamIn = bh.joinCurves(SG.map(s => curveNear(VIN, [600, Y_SEAM, s * 124.2])));\nconst cutArc = bh.joinCurves(SG.map(s => curveNear(VIN, [600.9, 0, s * 123.7])));     // y=0 截面：外圆弧\nconst ridgeLow = {}, cutLip = {}, edgeIn = {};\nfor (const s of SG) {\n  ridgeLow[s] = bh.joinCurves([curveNear(VIN, [458.1, 46.7, s * 53.4]), curveNear(VIN, [455.9, 119, s * 54.5])]);\n  cutLip[s] = curveNear(VIN, [492.2, 0, s * 42.2]);\n  edgeIn[s] = curveNear(VIN, [487.81, 93.32, s * H]);\n}\nconst cutStrip = curveNear(VIN, [R0, 0, 0]), endIn = curveNear(VIN, [461.59, 183.314, 0]);\nconst A_END = Math.atan2(183.314, 461.59) / RAD;                                       // 进口管里出口带的尽头\n\n// ---------- 螺旋段的几何 ----------\nconst sSp = bh.surfaces(i => i.solid === VSP).map(s => bh.surfaceInfo(s));\nconst stripSp = bh.joinSurfaces(sSp.filter(i => i.type === 'cyl').map(i => i.name));\nconst diag = i => V.dist(i.bbox[0], i.bbox[1]);\nconst meshSp = sSp.filter(i => i.type === 'mesh').sort((a, b) => diag(a) - diag(b));\nconst capSp = meshSp[0].name;                                                          // 隔舌处的封头\nconst byZ = meshSp.slice(1).sort((a, b) => a.center[2] - b.center[2]);\nconst throatSp = { '-1': byZ[1].name, 1: byZ[2].name };                                // 圆唇 + 喉部壁面\nconst outerSp = bh.joinSurfaces([byZ[0].name, byZ[3].name]);\nconst ridgeSp = {}, edgeSp = {}, capLip = {};\nfor (const s of SG) {\n  ridgeSp[s] = curveNear(VSP, cyl(465.1, 175.6, s * 52.3));\n  edgeSp[s] = bh.joinCurves([curveNear(VSP, [0, -R0, s * H]), curveNear(VSP, cyl(R0, 100, s * H))]);\n  capLip[s] = curveNear(VSP, [441, 246.8, s * 26.3]);\n}\nconst capEnd = curveNear(VSP, [442.47, 225.58, 0]);\nconst capArc = bh.joinCurves(SG.map(s => curveNear(VSP, [437.5, 283.1, s * 26.7])));\n// 棱线按转角取点：从 θ=0 一端出发，角度连续地往负方向数\nconst ridgeAt = {}, ridgePts = {};\nfor (const s of SG) {\n  const P = sample(ridgeSp[s], 4000);\n  if (V.dist(P[0], [458.368, 0, s * 53.878]) > V.dist(P[P.length - 1], [458.368, 0, s * 53.878])) P.reverse();\n  const ang = [0];\n  ridgePts[s] = P;\n  for (let k = 1; k < P.length; k++) {\n    let d = (Math.atan2(P[k][1], P[k][0]) - Math.atan2(P[k - 1][1], P[k - 1][0])) / RAD;\n    d -= 360 * Math.round(d / 360);\n    ang.push(ang[k - 1] + d);\n  }\n  ridgeAt[s] = th => {\n    const k = ang.findIndex(x => x <= th);\n    if (k <= 0) return P[k < 0 ? P.length - 1 : 0].slice();\n    return bh.closestOn(ridgeSp[s], V.lerp(P[k - 1], P[k], (th - ang[k - 1]) / (ang[k] - ang[k - 1]))).p;\n  };\n}\nbh.print('进口管：壁面 ' + wallIn + '（' + bh.surfaceInfo(wallIn).parts.join(' ') + ' 合并）和 ' + outerLow + '（' + bh.surfaceInfo(outerLow).parts.join(' ') + ' 合并），出口带 ' + stripIn + '，进口圆面 ' + portIn);\nbh.print('螺旋段：外壁 ' + outerSp + '，喉部 ' + throatSp[-1] + ' ' + throatSp[1] + '，出口带 ' + stripSp + '，封头 ' + capSp);\n\n// ---------- 截面 ----------\n// 每个截面：顶点 E K C Q D R X（各有 z<0、z>0 两个），截面内的二维坐标 (a 向外, b 沿 z)，外圆弧的圆心 a0、半径 rho，\n// walls(s) = 棱线两侧的几何（外壁, 喉部一侧）\nconst YS = [600, 525, 455, 385, 320, 258, 199, 160, Y_SEAM, 85, 42, 0], JR = 4, JS = 6, JM = 8, J0 = YS.length - 1;   // 第一个有棱线的截面、出口带的尽头、y=125 的接缝、y=0\nconst TH = [];\nfor (let k = 1; k <= 31; k++) TH.push(-10 * k);\nTH.push(-318);\nconst S = [];\n// 圆唇最外点：在几个高度上各找一次壁面最近点，取离轴最远的\nconst lipTop = (surf, deg, s) => {\n  let best = null;\n  for (const z of [22, 24, 26, 28, 30]) { const q = bh.closestOn(surf, cyl(R0 + 25, deg, s * z)).p; if (!best || rad(q) > rad(best)) best = q; }\n  return best;\n};\n// 外圆弧上的 R D Q：按 C 的圆心角等分；X 在 K-R 连线上靠 K 一侧，略偏向 Q\nconst arcPoints = (sec, C, put) => {\n  const c = sec.to2(C(1)), phiC = Math.atan2(Math.abs(c[1]), c[0] - sec.a0), phiR = 0.14 * phiC, step = (phiC - phiR) / 3;\n  const at = (phi, s) => put(sec.to3(sec.a0 + sec.rho * Math.cos(phi), s * sec.rho * Math.sin(phi)));\n  sec.C = SG.map(C); sec.R = SG.map(s => at(phiR, s)); sec.D = SG.map(s => at(phiR + step, s)); sec.Q = SG.map(s => at(phiR + 2 * step, s));\n};\nconst inside = sec => { sec.X = [0, 1].map(i => V.lerp(V.lerp(sec.K[i], sec.R[i], 0.36), sec.Q[i], 0.12)); };\nYS.forEach((Y, j) => {\n  const outer = j > JM ? outerLow : wallIn;\n  const sec = { to3: (a, b) => [a, Y, b], to2: p => [p[0], p[2]], walls: () => [outer, wallIn] };\n  const ao = bh.closestOn(outer, [900, Y, 0]).p[0];\n  if (Y > 330) {\n    // 圆管段：左侧没有特征，C、K 也放在圆上\n    const al = bh.closestOn(wallIn, [300, Y, 0]).p[0], put = on(j === 0 ? rimIn : wallIn);\n    sec.a0 = (ao + al) / 2; sec.rho = (ao - al) / 2;\n    arcPoints(sec, s => put(sec.to3(sec.a0 + sec.rho * Math.cos(155 * RAD), s * sec.rho * Math.sin(155 * RAD))), put);\n    sec.K = SG.map(s => put([sec.a0 - sec.rho - 15, Y, s * 27]));\n  } else {\n    const c = atY(ridgeIn[1], Y);\n    sec.a0 = (ao * ao - c[0] * c[0] - c[2] * c[2]) / (2 * (ao - c[0])); sec.rho = ao - sec.a0;\n    // y=0 是和螺旋段共用的截面，y=125 是外壁两组面的接缝：外圆弧上的顶点放在这两圈线上\n    arcPoints(sec, s => atY(ridgeIn[s], Y), on(j === J0 ? cutArc : j === JM ? seamIn : outer));\n    if (j === J0) sec.K = SG.map(s => bh.closestOn(cutLip[s], lipTop(wallIn, 0, s)).p);\n    else sec.K = j > JS ? SG.map(s => lipTop(wallIn, Math.asin(Y / R0) / RAD, s)) : SG.map(s => bh.closestOn(wallIn, [455, Y, s * 27]).p);\n    if (j >= JS) sec.E = SG.map(s => cyl(R0, j === JS ? A_END : Math.asin(Y / R0) / RAD, s * H));\n  }\n  inside(sec);\n  S.push(sec);\n});\nTH.forEach(th => {\n  const sec = { to3: (a, b) => cyl(a, th, b), to2: p => [rad(p), p[2]], walls: s => [outerSp, throatSp[s]] };\n  const ao = rad(bh.closestOn(outerSp, cyl(900, th, 0)).p), c = sec.to2(ridgeAt[1](th));\n  sec.a0 = (ao * ao - c[0] * c[0] - c[1] * c[1]) / (2 * (ao - c[0])); sec.rho = ao - sec.a0;\n  arcPoints(sec, s => ridgeAt[s](th), on(outerSp));\n  sec.K = SG.map(s => lipTop(throatSp[s], th, s));\n  sec.E = SG.map(s => cyl(R0, th, s * H));\n  inside(sec);\n  S.push(sec);\n});\n// 螺旋段的尽头（封头）是一个几乎顺着流向的斜平面。最后一个径向截面和封头平面交于外壁外侧的一条竖线 PV，\n// 中间再放 NF 个截面，绕这条竖线逐步转过去，最后几段就都是规整的扇形，不用一段从径向截面直接歪到封头上\nconst O = [442.473, 225.582, 0], apex = [433.625, 313.454, 0], u = V.norm(V.sub(apex, O)), NF = 3;\n{\n  const th = TH[TH.length - 1] * RAD, rd = [Math.cos(th), Math.sin(th), 0];\n  const PV = V.add(O, V.mul(u, (O[0] * rd[1] - rd[0] * O[1]) / (rd[0] * u[1] - u[0] * rd[1]))), A0 = rad(PV);\n  const p0 = th + Math.PI, p1 = Math.atan2(-u[1], -u[0]), dp = p1 - p0 - 2 * Math.PI * Math.round((p1 - p0) / 2 / Math.PI);\n  for (let f = 1; f <= NF; f++) {\n    const phi = p0 + dp * f / (NF + 1), d = [Math.cos(phi), Math.sin(phi), 0], nrm = [-d[1], d[0], 0];\n    const flat = p => V.sub(p, V.mul(nrm, V.dot(V.sub(p, PV), nrm)));                  // 落到截面所在平面上\n    const onP = x => p => { for (let it = 0; it < 8; it++) p = bh.closestOn(x, flat(p)).p; return p; };\n    const sec = { to3: (a, b) => V.add(V.add(PV, V.mul(d, A0 - a)), [0, 0, b]), to2: p => [A0 - V.dot(V.sub(p, PV), d), p[2]], walls: s => [outerSp, throatSp[s]] };\n    const atR = r => { let lo = A0 - 150, hi = A0; for (let it = 0; it < 50; it++) { const m = (lo + hi) / 2; if (rad(sec.to3(m, 0)) < r) lo = m; else hi = m; } return sec.to3((lo + hi) / 2, 0); };\n    // 棱线和这个平面的交点（离 PV 最近的那个）\n    const ridge = {};\n    for (const s of SG) {\n      const P = ridgePts[s], h = p => V.dot(V.sub(p, PV), nrm);\n      let best = null;\n      for (let k = 1; k < P.length; k++) if (h(P[k - 1]) * h(P[k]) <= 0) {\n        const q = V.lerp(P[k - 1], P[k], h(P[k - 1]) / ((h(P[k - 1]) - h(P[k])) || 1));\n        if (!best || V.dist(q, PV) < V.dist(best, PV)) best = q;\n      }\n      ridge[s] = onP(ridgeSp[s])(best);\n    }\n    const ao = sec.to2(onP(outerSp)(sec.to3(A0 - 30, 0)))[0], c = sec.to2(ridge[1]);\n    sec.a0 = (ao * ao - c[0] * c[0] - c[1] * c[1]) / (2 * (ao - c[0])); sec.rho = ao - sec.a0;\n    arcPoints(sec, s => ridge[s], onP(outerSp));\n    const e0 = atR(R0), k0 = atR(505.4), deg = Math.atan2(k0[1], k0[0]) / RAD;\n    sec.K = SG.map(s => onP(throatSp[s])(lipTop(throatSp[s], deg, s)));\n    sec.E = SG.map(s => [e0[0], e0[1], s * H]);\n    inside(sec);\n    S.push(sec);\n  }\n}\n{\n  // 封头：顶点放在它的轮廓线上\n  const sec = { to3: (a, b) => V.add(V.add(O, V.mul(u, a)), [0, 0, b]), to2: p => [V.dot(V.sub(p, O), u), p[2]], a0: 28, rho: 34, walls: s => [capArc, capLip[s]] };\n  sec.E = SG.map(s => [O[0], O[1], s * H]);\n  sec.K = SG.map(s => bh.closestOn(capLip[s], [441, 246.8, s * 26.3]).p);\n  sec.C = SG.map(s => bh.pos(bh.pointAt([441.52, 240.721, s * 34.199])));\n  sec.R = SG.map(s => bh.closestOn(capArc, sec.to3(86.5, s * 8)).p);\n  sec.D = SG.map(s => bh.closestOn(capArc, sec.to3(66, s * 24)).p);\n  sec.Q = SG.map(s => bh.closestOn(capArc, sec.to3(31, s * 34)).p);\n  inside(sec);\n  sec.X = sec.X.map(on(capSp));\n  S.push(sec);\n}\nconst n = S.length - 1;\nbh.print('截面 ' + S.length + ' 个：进口管 ' + YS.length + '（y=' + YS.join(' ') + '），螺旋段 ' + TH.length + '（每 10°）+ 转向封头的 ' + NF + ' 个，封头 1');\n\n// ---------- 一串块：先在抽象坐标里建 3×3×n 的格子，删掉用不到的，再把每个截面的顶点搬到位 ----------\nbh.block([0, 0, 0], [3, 3, n]);\nfor (const x of [1, 2]) bh.splitAt(bh.edgeAt([x - 0.5, 0, 0]), [x, 0, 0]);\nfor (const y of [1, 2]) bh.splitAt(bh.edgeAt([0, y - 0.5, 0]), [0, y, 0]);\nfor (let j = 1; j < n; j++) bh.splitAt(bh.edgeAt([0, 0, j]), [0, 0, j]);\nbh.deleteBlocks(bh.blocks(c => c[0] < 1 && (c[1] < 1 || c[1] > 2 || c[2] < JS)));\nbh.setGroup(bh.blocks(c => c[2] < J0), 'caseinlet');\nbh.setGroup(bh.blocks(c => c[2] > J0), 'caseoutlet');\nconst GRID = { E: [0, 1, 2], K: [1, 1, 2], C: [1, 0, 3], X: [2, 1, 2], Q: [2, 0, 3], R: [3, 1, 2], D: [3, 0, 3] }, KEYS = Object.keys(GRID);\nconst G = S.map((sec, j) => Object.fromEntries(KEYS.filter(k => sec[k]).map(k => [k, [bh.vertexAt([GRID[k][0], GRID[k][1], j]), bh.vertexAt([GRID[k][0], GRID[k][2], j])]])));\nS.forEach((sec, j) => {\n  const names = [], pts = [];\n  for (const k of KEYS) if (sec[k]) for (const i of [0, 1]) { names.push(G[j][k][i]); pts.push(sec[k][i]); }\n  bh.moveVertices(names, pts);\n});\n\n// ---------- 关联 ----------\nconst g = (j, k, i) => G[j][k][i], e = (a, b) => bh.edgeBetween(a, b);\nconst F = vs => 'F' + vs.map(v => +v.slice(1)).sort((a, b) => a - b).join('-');\nconst slab = (j, k1, i1, k2, i2) => F([g(j, k1, i1), g(j, k2, i2), g(j + 1, k2, i2), g(j + 1, k1, i1)]);\nconst quad = (j, q) => F(q.map(([k, i]) => g(j, k, i)));\nconst secFaces = j => [[['K', 1], ['C', 1], ['Q', 1], ['X', 1]], [['X', 1], ['Q', 1], ['D', 1], ['R', 1]], [['K', 0], ['K', 1], ['X', 1], ['X', 0]], [['X', 0], ['X', 1], ['R', 1], ['R', 0]],\n  [['C', 0], ['K', 0], ['X', 0], ['Q', 0]], [['Q', 0], ['X', 0], ['R', 0], ['D', 0]]].concat(G[j].E ? [[['E', 0], ['E', 1], ['K', 1], ['K', 0]]] : []).map(q => quad(j, q));\nconst ARC = [['C', 0], ['Q', 0], ['D', 0], ['R', 0], ['R', 1], ['D', 1], ['Q', 1], ['C', 1]];   // 外圆弧上的一串顶点\nconst arcEdges = j => ARC.slice(1).map(([k, i], q) => e(g(j, ARC[q][0], ARC[q][1]), g(j, k, i)));\n// 线：进口一圈、y=0 截面和封头的轮廓、y=125 的接缝、出口带的两条边和尽头、棱线\nbh.associate(ARC.concat([['K', 1], ['K', 0]]).map(([k, i]) => g(0, k, i)).concat(arcEdges(0), [e(g(0, 'C', 1), g(0, 'K', 1)), e(g(0, 'K', 1), g(0, 'K', 0)), e(g(0, 'K', 0), g(0, 'C', 0))]), rimIn, false);\nconst outline = (j, lip, arc, strip) => {\n  for (const i of [0, 1]) bh.associate([g(j, 'K', i), e(g(j, 'E', i), g(j, 'K', i)), e(g(j, 'K', i), g(j, 'C', i))], lip[SG[i]], false);\n  bh.associate(ARC.slice(1, -1).map(([k, i]) => g(j, k, i)).concat(arcEdges(j)), arc, false);\n  bh.associate(e(g(j, 'E', 0), g(j, 'E', 1)), strip, false);\n};\noutline(J0, cutLip, cutArc, cutStrip);\noutline(n, capLip, capArc, capEnd);\nbh.associate(ARC.slice(1, -1).map(([k, i]) => g(JM, k, i)).concat(arcEdges(JM)), seamIn, false);\nbh.associate(e(g(JS, 'E', 0), g(JS, 'E', 1)), endIn, false);\nfor (const i of [0, 1]) {\n  const s = SG[i], ein = [], esp = [], rin = [], rsp = [];\n  for (let j = JS; j < n; j++) (j < J0 ? ein : esp).push(e(g(j, 'E', i), g(j + 1, 'E', i)));\n  for (let j = JM; j < n; j++) (j < J0 ? rin : rsp).push(e(g(j, 'C', i), g(j + 1, 'C', i)));\n  bh.associate(ein, edgeIn[s], false); bh.associate(esp, edgeSp[s], false);\n  bh.associate(rin, ridgeLow[s], false); bh.associate(rsp, ridgeSp[s], false);\n}\n// 面：进口管 y>125 的壁面和整个隔舌 / 喉部一侧贴合并面，y<125 的外壁贴另一个合并面；螺旋段分外壁、上下喉部；\n// 出口带、进口圆面、封头各贴各的\nconst fIn = [quad(JS, [['E', 0], ['E', 1], ['K', 1], ['K', 0]])], fLow = [], fOut = [], fTh = { '-1': [], 1: [] }, fStripIn = [], fStripSp = [];\nfor (let j = 0; j < n; j++) {\n  const outer = ARC.slice(1).map(([k, i], q) => slab(j, ARC[q][0], ARC[q][1], k, i));\n  const th = i => [slab(j, 'K', i, 'C', i)].concat(j >= JS ? [slab(j, 'E', i, 'K', i)] : []);\n  if (j < J0) { (j < JM ? fIn : fLow).push(...outer); fIn.push(...th(0), ...th(1), ...(j < JS ? [slab(j, 'K', 0, 'K', 1)] : [])); }\n  else { fOut.push(...outer); fTh[-1].push(...th(0)); fTh[1].push(...th(1)); }\n  if (j >= JS) (j < J0 ? fStripIn : fStripSp).push(slab(j, 'E', 0, 'E', 1));\n}\nbh.associate(fIn, wallIn, false);\nbh.associate(fLow, outerLow, false);\nbh.associate(fOut, outerSp, false);\nfor (const s of SG) bh.associate(fTh[s], throatSp[s], false);\nbh.associate(fStripIn, stripIn, false);\nbh.associate(fStripSp, stripSp, false);\nbh.associate(secFaces(0), portIn, false);\nbh.associate(secFaces(n), capSp, false);\n\n// ---------- O 型切分：进口圆面、出口带、封头不包边 ----------\nconst nbr = () => {\n  const m = {};\n  for (const x of bh.edges()) { const [a, b] = x.slice(1).split('-').map(t => 'N' + t); (m[a] = m[a] || new Set()).add(b); (m[b] = m[b] || new Set()).add(a); }\n  return m;\n};\nconst before = nbr();\nbh.ogrid(bh.blocks(), secFaces(0).concat(fStripIn, fStripSp, secFaces(n)), 0.7, NL);\nconst after = nbr(), inner = v => [...after[v]].find(x => !before[v].has(x));\n// 内圈顶点按截面重新摆。外圆弧上的往圆心走 t；出口带上的留在出口带上（离边 TBL）；圆唇最外点沿径向走 tk；\n// 棱线上的沿两侧壁面的角平分线走，夹角钝的走满（t/sin），夹角尖的只走一小段，贴壁层在尖角里收窄\nconst thick = { min: Infinity, max: 0, ridge: Infinity, full: 0 };\nS.forEach((sec, j) => {\n  const gap = 0.3 * Math.min(V.dist(sec.K[0], sec.Q[0]), V.dist(sec.K[1], sec.Q[1]));     // 圆唇到外圆弧之间要留出芯部\n  const t = Math.min(TBL, gap), tk = Math.min(TBL, 0.25 * sec.rho, gap), c3 = sec.to3(sec.a0, 0), names = [], pts = [], P = {};\n  const put = (k, i, p) => { names.push(inner(g(j, k, i))); pts.push(p); P[k + i] = p; };\n  for (const i of [0, 1]) {\n    // 棱线上的内圈顶点：沿两侧壁面方向的角平分线走。壁面方向取\"到壁面上离棱线 Lmax 远处的弦\"，和辐条的长度同一个尺度\n    //（两侧壁面在棱线附近都是弯的，取太近的切向会让辐条贴到其中一侧壁面上）\n    const C3 = sec.C[i], [w1, w2] = sec.walls(SG[i]), dq = V.dist(C3, sec.Q[i]), dk = V.dist(C3, sec.K[i]), Lmax = LF * Math.min(dq, dk);\n    const t1 = V.norm(V.sub(bh.closestOn(w1, V.add(C3, V.mul(V.norm(V.sub(sec.Q[i], C3)), Lmax))).p, C3));\n    const t2 = V.norm(V.sub(bh.closestOn(w2, V.add(C3, V.mul(V.norm(V.sub(sec.K[i], C3)), Lmax))).p, C3));\n    const sum = V.add(t1, t2), half = Math.acos(Math.max(-1, Math.min(1, V.dot(t1, t2)))) / 2 / RAD;\n    let dir = V.len(sum) > 0.6 ? V.norm(sum) : V.norm(V.sub(c3, C3));\n    const L = Math.min(t / Math.sin(half * RAD), Lmax);\n    let iC = V.add(C3, V.mul(dir, L));\n    // 进口管 y=125~330 的截面上，棱线两侧的壁面在同一个合并面里：把辐条往喉部一侧偏一点，\n    // 直到离 iC 最近的壁面点明确落在喉部一侧，绕圆唇到棱线的那段内圈边才能跟着喉部壁面走\n    if (j >= JR && j <= JM) for (let a = 0.15; a < 0.8; a += 0.15) {\n      const q = V.sub(bh.closestOn(w2, iC).p, C3);\n      if (V.dot(q, t2) > V.dot(q, t1) + 0.3 * V.len(q)) break;\n      dir = V.norm(V.lerp(V.norm(sum), t2, a)); iC = V.add(C3, V.mul(dir, L));\n    }\n    put('C', i, iC);\n    thick.ridge = Math.min(thick.ridge, L * Math.sin(half * RAD));\n    // 夹角尖的地方，相邻的 Q、K 处贴壁层也要薄一些：内圈顶点 iQ、iK 必须留在辐条（延长线）靠各自壁面的一侧，\n    // 否则贴壁层在棱线处翻折。hit = 从壁面顶点沿它的内法向走多远会碰到辐条延长线\n    const c2 = sec.to2(C3), i2 = sec.to2(iC), d2 = [i2[0] - c2[0], i2[1] - c2[1]], x2 = (p, q) => p[0] * q[1] - p[1] * q[0];\n    const hit = (w, n) => { const den = x2(n, d2), sv = x2([c2[0] - w[0], c2[1] - w[1]], d2) / den, u = x2([c2[0] - w[0], c2[1] - w[1]], n) / den; return Math.abs(den) > 1e-9 && sv > 0 && u > 0 ? sv : Infinity; };\n    for (const k of ['R', 'D']) put(k, i, V.add(sec[k][i], V.mul(V.norm(V.sub(c3, sec[k][i])), t)));\n    const q2 = sec.to2(sec.Q[i]), nq = V.norm(V.sub(c3, sec.Q[i])), nq3 = sec.to2(V.add(sec.Q[i], nq)), K = sec.to2(sec.K[i]);\n    put('Q', i, V.add(sec.Q[i], V.mul(nq, Math.min(t, 0.6 * hit(q2, [nq3[0] - q2[0], nq3[1] - q2[1]])))));\n    put('K', i, sec.to3(K[0] + Math.min(sec.E ? tk : t, 0.6 * hit(K, [1, 0])), K[1]));\n    if (sec.E) put('E', i, j === JS ? cyl(R0, A_END - TBL / R0 / RAD, SG[i] * (H - TBL)) : [sec.E[i][0], sec.E[i][1], SG[i] * (H - TBL)]);\n  }\n  // 内部顶点 X 跟着内圈摆：从 iK 往 iR 方向走 0.4（不超过 iK-iQ 距离的 1.2 倍），高度走 0.3\n  for (const i of [0, 1]) { names.push(g(j, 'X', i)); const k2 = sec.to2(P['K' + i]), r2 = sec.to2(P['R' + i]); pts.push(sec.to3(k2[0] + Math.min(0.4 * (r2[0] - k2[0]), 1.2 * V.dist(P['K' + i], P['Q' + i])), k2[1] + 0.3 * (r2[1] - k2[1]))); }\n  thick.min = Math.min(thick.min, t); thick.max = Math.max(thick.max, t); if (t > TBL - 1e-9) thick.full++;\n  bh.moveVertices(names, pts, true);\n});\n// 内圈的边也关联到壁面上：边的两端不在面上时，边沿着面走并保持两端各自的偏移量，于是内圈和壁面平行。\n// 绕圆唇的两段、棱线两侧的两段、沿流向的各段这样处理，否则内圈是直线，会切进圆唇、在棱线处翻折；\n// 外圆弧上其余各段保持直线（芯部的块在 D 处要留一个明显的角）\n{\n  const ie = (j, k1, i1, k2, i2, jj) => e(inner(g(j, k1, i1)), inner(g(jj == null ? j : jj, k2, i2)));\n  const outerOf = j => (j < JM ? wallIn : j < J0 ? outerLow : outerSp), tgt = {};\n  const add = (x, ed) => { (tgt[x] = tgt[x] || []).push(ed); };\n  for (let j = 0; j <= n; j++) {\n    if (j === n) continue;                                                           // 封头上的内圈边已经贴在封头面上\n    const oSec = j === 0 ? rimIn : j < JM ? wallIn : j < J0 ? outerLow : outerSp;\n    // 进口管 y=125~330 这几个截面上，棱线两侧的壁面在同一个合并面里，棱线内侧的点分不清该跟哪一侧，外圆弧一侧和沿流向碰到 iC 的内圈边保持直线（喉部一侧靠上面把辐条偏向喉部来区分）\n    const mixed = j >= JR && j < JM;\n    ARC.slice(1).forEach(([k, i], q) => { if (!mixed && (k === 'C' || ARC[q][0] === 'C')) add(oSec, ie(j, ARC[q][0], ARC[q][1], k, i)); });\n    for (const i of [0, 1]) {\n      const th = j === 0 ? rimIn : j < J0 ? wallIn : throatSp[SG[i]];\n      add(th, ie(j, 'K', i, 'C', i));\n      if (G[j].E && j > JS) add(th, ie(j, 'E', i, 'K', i));          // 出口带尽头那个截面上圆唇还没长出来，保持直线\n    }\n    if (!G[j].E) add(j === 0 ? rimIn : wallIn, ie(j, 'K', 0, 'K', 1));\n    // 沿流向\n    for (const i of [0, 1]) {\n      for (const k of ['C', 'Q', 'D', 'R']) if (!(k === 'C' && j >= JR - 1 && j < JM)) add(outerOf(j), ie(j, k, i, k, i, j + 1));\n      add(j < J0 ? wallIn : throatSp[SG[i]], ie(j, 'K', i, 'K', i, j + 1));\n    }\n  }\n  for (const x in tgt) bh.associate(tgt[x], x, false);\n  // 封头不包边，它上面绕圆唇的内圈边是平面上的直线，会切进圆唇的轮廓：关联到圆唇的轮廓线上（同样保持两端的偏移量），\n  // 两端的顶点仍然算封头面上的\n  for (const i of [0, 1]) {\n    bh.associate([ie(n, 'E', i, 'K', i), ie(n, 'K', i, 'C', i)], capLip[SG[i]], false);\n    bh.associate(['E', 'K', 'C'].map(k => inner(g(n, k, i))), capSp, false);\n  }\n  // 内圈顶点本身不在这些面上，去掉它们被顺带加上的关联\n  const loose = [];\n  for (let j = 1; j < n; j++) for (const k of ['K', 'C', 'Q', 'D', 'R']) for (const i of [0, 1]) loose.push(inner(g(j, k, i)));\n  bh.unassociate(loose);\n}\n\n// ---------- 离散 ----------\nbh.setSize(SIZE);\n// 圆唇是 R≈9.5 的圆角，按 SIZE 只会分到 1 ~ 3 段。上半圈连同喉部壁面（K-C）加密到 6 段；\n// 下半圈（E-K）保持 1 段：它和出口带尽头的隔舌板是同一排单元，那里隔舌板与出口带只夹 22°，一加密就出现质量接近 0 的单元\nbh.setN(e(g(J0, 'K', 1), g(J0, 'C', 1)), 6);\nconst v0 = g(0, 'D', 1);\nbh.setN(e(v0, inner(v0)), NL);\nbh.setLaw(e(v0, inner(v0)), { type: 'geo', r: RATIO }, { parallel: true, from: v0 });\n\nconst m = bh.mesh();\nconst dev = bh.surfaceDeviation();\nbh.print('块 ' + bh.counts().blocks + '，六面体 ' + m.hexa + '，节点 ' + m.nodes + '，最小质量 ' + m.qmin.toFixed(3) + '，平均 ' + m.qavg.toFixed(3) + '，负体积 ' + m.negative);\nbh.print('边界节点到关联几何面的最大距离 ' + dev.max.toExponential(2) + ' mm（' + dev.nodes + ' 个节点）');\n{\n  const h = x => (x * H1 / TBL).toFixed(2);\n  bh.print('贴壁层 ' + NL + ' 层，增长率 ' + RATIO + '：外圆弧上总厚 ' + thick.min.toFixed(1) + ' ~ ' + thick.max.toFixed(1) + ' mm（' + thick.full + ' / ' + S.length + ' 个截面是满厚），第一层 ' + h(thick.min) + ' ~ ' + h(thick.max) + ' mm；棱线尖角里最薄 ' + thick.ridge.toFixed(1) + ' mm，第一层 ' + h(thick.ridge) + ' mm');\n}\nbh.exportBDF('case.bdf');\nbh.assert(m.negative === 0, '没有负体积单元');\nbh.assert(m.qmin > 0.05, '最小质量 > 0.05');\nbh.assert(dev.max < 0.05, '边界节点在几何面上（偏差 < 0.05 mm）');\n", "08_弯肘流道_draft_少块细网格.js": "// draft.STEP，照 ICEM 的分法：沿流向只在少数几条截面特征线处切开，网格取细。\n// 和 06 的区别：\n//   · 截面只取相距足够远的截面特征线（入口处两圈相距 8~10 mm 的特征线不要），直段中间不再加截面；\n//   · 两条保留的截面线之间的壁面合并成一个几何面，里面的线（沿流向的、被跳过的截面线）随之消失；\n//   · 沿流向的块边关联到这个几何面，每条边自己按弧长均匀布点；\n//   · 尺寸按 ICEM 那套网格估计：大口一圈约 110 格、沿流向约 200 格，壁面单元约 16 mm。\n// 和 ICEM 不同的一处：ICEM 整个弯肘是一个块；这里关联到曲面的块边是\"两端连线投到曲面上\"，转角大了会塌，\n// 所以一段两端截面的夹角超过 MAXTURN 时，在中间加垂直于流向的截面（弯肘 75° 分成 4 个块）。\n// 截面 4 个角点：圆截面放在 45° 处；压扁的截面（弯肘之后的扩散段）照 ICEM 的分块，靠弯肘内侧（上面）的两个角点往中间收，\n// 两点间距是下面两个角点的 TOP 倍，落在截面顶部的弧上；弯肘里加的截面在两端之间线性过渡。\n// 参数：SIZE 网格尺寸；MINGAP 截面线离上一条保留的截面线不到这个距离就跳过；LAYERS / GROW 贴壁层数和等比；\n//       TOP 压扁截面上面两个角点的间距比（1 = 和下面一样）；FLAT 宽高比超过它才算压扁\nbh.reset();\nawait bh.importStep('draft.STEP', { deflection: 0.0001 });\nconst SIZE = 16, MINGAP = 100, MAXTURN = 20, LAYERS = 10, GROW = 1.2, OGRID = 0.6, TOP = 0.5, FLAT = 1.1;\nconst q = Math.SQRT1_2, U = [1, 0, 0];\nconst mid = (a, b) => V.lerp(a, b, 0.5);\n\n// ---------- 几何：从小圆口一圈一圈往下游数，壁面分成环带，环带之间是截面特征线 ----------\nconst planes = bh.surfaces({ type: 'plane' }).map(s => bh.surfaceInfo(s));\nconst capA = planes.find(i => i.center[2] > -130).name;                              // 小圆口\nconst capB = planes.reduce((a, b) => (a.center[1] < b.center[1] ? a : b)).name;      // 大圆口\nconst done = new Set([capA]), loops = [bh.surfaceInfo(capA).curves], bands = [], seams = [];\nfor (;;) {\n  const front = loops[loops.length - 1];\n  const band = [...new Set(front.flatMap(c => bh.curveInfo(c).surfaces))].filter(s => !done.has(s));\n  if (band.includes(capB)) break;\n  if (!band.length) throw new Error('环带没有走到大圆口');\n  band.forEach(s => done.add(s));\n  const cnt = {};\n  for (const s of band) for (const c of bh.surfaceInfo(s).curves) cnt[c] = (cnt[c] || 0) + 1;\n  bands.push(band);\n  seams.push(Object.keys(cnt).filter(c => cnt[c] === 2));                           // 环带内部的线：沿流向\n  loops.push(Object.keys(cnt).filter(c => cnt[c] === 1 && !front.includes(c)));     // 环带下游一圈\n}\nbh.assert(done.size === bh.surfaces().length - 1, '全部壁面都分进了环带（' + bands.length + ' 个环带，' + bands.map(b => b.length).join('+') + ' 个面）');\n\n// 保留哪些截面线：两端必留，中间的离上一条保留的太近就跳过\nconst center = l => V.mean(l.map(c => bh.curveInfo(c).center)), last = loops.length - 1, keep = [0];\nfor (let i = 1; i < last; i++) if (V.dist(center(loops[i]), center(loops[keep[keep.length - 1]])) >= MINGAP && V.dist(center(loops[i]), center(loops[last])) >= MINGAP) keep.push(i);\nkeep.push(last);\n// 对称面 x=0 上的沿流向线（弯肘内、外侧轮廓）在合并之前先取样：转角大的段靠它们定中间截面的中心和朝向\nconst sample = (c, from) => {\n  const M = 400, flip = V.dist(bh.curvePoint(c, 0), from) > V.dist(bh.curvePoint(c, 1), from);\n  const P = Array.from({ length: M + 1 }, (_, k) => bh.curvePoint(c, flip ? 1 - k / M : k / M));\n  return P.map((p, k) => ({ p, t: V.norm(V.sub(P[Math.min(M, k + 1)], P[Math.max(0, k - 1)])) }));\n};\nconst inPlane = c => [0, 0.25, 0.5, 0.75, 1].every(s => Math.abs(bh.curvePoint(c, s)[0]) < 1e-3);\nconst profiles = keep.slice(0, -1).map((k, j) => (keep[j + 1] === k + 1 ? seams[k].filter(inPlane).map(c => sample(c, center(loops[k]))) : []));\nconst nCurves = bh.curves().length;\nconst wall = keep.slice(0, -1).map((k, j) => { const f = bands.slice(k, keep[j + 1]).flat(); return f.length > 1 ? bh.joinSurfaces(f) : f[0]; });\nconst loopC = keep.map(k => (loops[k].length > 1 ? bh.joinCurves(loops[k]) : loops[k][0]));\nbh.print('截面特征线 ' + loops.length + ' 圈，保留 ' + keep.length + ' 圈（第 ' + keep.map(k => k + 1).join('、') + ' 圈）；壁面 ' + bands.flat().length + ' 个面合并成 ' + wall.length + ' 段；几何线 ' + nCurves + ' → ' + bh.curves().length);\n\n// ---------- 截面：中心 c、截面内指向弯肘内侧的方向 w、半宽 W（x 方向）、半高 h（w 方向） ----------\n// 截面按跑道形看待（圆是 W=h 的特例），4 个角点放在两端半圆的 45° 处\nconst corner = (W, h) => (W >= h ? { a: W - h + h * q, b: h * q } : { a: W * q, b: h - W + W * q });\nconst LP = loopC.map(c => Array.from({ length: 720 }, (_, k) => bh.curvePoint(c, k / 720)));\nconst c0 = LP.map(P => V.mean(P)), nw = loopC.length - 1;\nconst loopSec = LP.map((P, i) => {\n  const flow = i < nw ? V.sub(c0[i + 1], c0[i]) : V.sub(c0[i], c0[i - 1]);\n  let nr = [0, 0, 0];\n  P.forEach((p, k) => { nr = V.add(nr, V.cross(V.sub(p, c0[i]), V.sub(P[(k + 1) % P.length], c0[i]))); });\n  if (V.dot(nr, flow) < 0) nr = V.mul(nr, -1);\n  const w = V.norm(V.cross(V.norm(nr), U)), ws = P.map(p => V.dot(V.sub(p, c0[i]), w));\n  const lo = Math.min(...ws), hi = Math.max(...ws), W = Math.max(...P.map(p => Math.abs(p[0]))), h = (hi - lo) / 2;\n  const c = V.add([0, c0[i][1], c0[i][2]], V.mul(w, (hi + lo) / 2));\n  return Object.assign({ c, w, h, nr: V.norm(nr), on: loopC[i], top: W > FLAT * h ? TOP : 1 }, corner(W, h));\n});\n// 转角大的段：内侧轮廓每个点配一个外侧点，使连线垂直于两处切向的平分方向，按中心线弧长等分取截面\nconst S = [], segWall = [];\nfor (let i = 0; i < nw; i++) {\n  const A = loopSec[i], B = loopSec[i + 1], extra = [];\n  const turn = Math.acos(Math.min(1, V.dot(A.nr, B.nr))) * 180 / Math.PI, m = Math.ceil(turn / MAXTURN - 1e-9);\n  if (m > 1) {\n    if (profiles[i].length !== 2) throw new Error('第 ' + (i + 1) + ' 段转了 ' + turn.toFixed(0) + '°，但没有内外两条对称面上的轮廓线可用来加截面');\n    const side = P => V.dot(V.sub(P[0].p, A.c), A.w), [inner, outer] = side(profiles[i][0]) > side(profiles[i][1]) ? profiles[i] : [profiles[i][1], profiles[i][0]];\n    const pairs = [];\n    for (let k = 0, j = 0; k < inner.length; k++) {\n      if (k === inner.length - 1) j = outer.length - 1;\n      else if (k > 0) while (j < outer.length - 1 && V.dot(V.sub(outer[j].p, inner[k].p), V.add(inner[k].t, outer[j].t)) < 0) j++;\n      pairs.push({ pi: inner[k].p, po: outer[j].p, c: mid(inner[k].p, outer[j].p) });\n    }\n    const arc = [0];\n    for (let k = 1; k < pairs.length; k++) arc.push(arc[k - 1] + V.dist(pairs[k - 1].c, pairs[k].c));\n    for (let k = 1; k < m; k++) {\n      const e = pairs[arc.findIndex(x => x >= k / m * arc[arc.length - 1])], w = V.norm(V.sub(e.pi, e.po)), h = V.dist(e.pi, e.po) / 2;\n      const W = Math.abs(bh.closestOn(wall[i], V.add(e.c, V.mul(U, 3 * h))).p[0]);                   // 半宽在壁面上量\n      extra.push(Object.assign({ c: e.c, w, h, on: wall[i], top: A.top + (B.top - A.top) * k / m }, corner(W, h)));\n    }\n    bh.print('第 ' + (i + 1) + ' 段两端截面夹角 ' + turn.toFixed(0) + '°，中间加 ' + (m - 1) + ' 个截面');\n  }\n  for (const s of [A].concat(extra)) { S.push(s); segWall.push(wall[i]); }\n}\nS.push(loopSec[nw]);\nconst n = S.length - 1;\n\n// ---------- 一串块：先建一个长条块，按截面数切开，再把每一圈 4 个顶点搬到截面特征线上 ----------\nconst sgn = [[-1, -1], [1, -1], [1, 1], [-1, 1]];\nbh.block([-1, -1, 0], [1, 1, n]);\nfor (let i = 1; i < n; i++) bh.splitAt(bh.edgeAt([-1, -1, i]), [-1, -1, i]);\nconst ring = S.map((s, i) => sgn.map(([sx, sy]) => bh.vertexAt([sx, sy, i])));\nS.forEach((s, i) => sgn.forEach(([sx, sy], k) => {\n  // 上面两个角点：水平位置收到 top 倍，高度相应从 45° 处抬到截面顶，再落到最近的特征线 / 壁面上\n  const up = sy > 0 && s.top < 1, a = up ? s.a * s.top : s.a, b = up ? s.b + (s.h - s.b) * (1 - s.top) / (1 - TOP) : s.b;\n  bh.moveVertex(ring[i][k], bh.closestOn(s.on, V.add(s.c, V.add(V.mul(U, sx * a), V.mul(s.w, sy * b)))).p);\n}));\n\n// ---------- 关联：截面特征线上的一圈贴特征线，块的侧面（连同沿流向的边）贴这一段的壁面，端面贴端口平面 ----------\nconst ringEdges = r => r.map((v, k) => bh.edgeBetween(v, r[(k + 1) % 4]));\nS.forEach((s, i) => { if (s.on[0] === 'C') bh.associate(ring[i].concat(ringEdges(ring[i])), s.on, true); });\nconst quad = vs => bh.faceAt(V.mean(vs.map(v => bh.pos(v))));\nfor (let i = 0; i < n; i++) {\n  bh.associate([0, 1, 2, 3].map(k => quad([ring[i][k], ring[i][(k + 1) % 4], ring[i + 1][(k + 1) % 4], ring[i + 1][k]])), segWall[i], true);\n}\nconst endA = quad(ring[0]), endB = quad(ring[n]);\nbh.associate(endA, capA, false);\nbh.associate(endB, capB, false);\n\n// ---------- O 型切分（两个端口不包边），贴壁等比加密 ----------\nbh.setSize(SIZE);\nconst v0 = ring[0][0], edgesAt = v => bh.edges().filter(e => e.slice(1).split('-').includes(v.slice(1)));\nconst before = edgesAt(v0);\nbh.ogrid(bh.blocks(), [endA, endB], OGRID, LAYERS);\nconst radial = edgesAt(v0).find(e => !before.includes(e));                              // 壁面顶点到内圈顶点的那条边\nbh.setLaw(radial, { type: 'geo', r: GROW }, { parallel: true, from: v0 });\n\nconst m = bh.mesh();\nconst dev = bh.surfaceDeviation();\nbh.print('块 ' + bh.counts().blocks + '，六面体 ' + m.hexa + '，节点 ' + m.nodes + '，最小质量 ' + m.qmin.toFixed(3) + '，平均 ' + m.qavg.toFixed(3) + '，负体积 ' + m.negative);\nbh.print('边界节点到所在壁面段几何面的最大距离 ' + dev.max.toExponential(2) + ' mm（' + dev.nodes + ' 个节点）');\nbh.exportBDF('draft_icem_style.bdf');\nbh.assert(m.negative === 0, '没有负体积单元');\n// 截面特征线上的节点放在 B-Rep 的边上，draft.STEP 里边和相邻面本身有约 4.5e-4 mm 的缝，偏差就是这个量\nbh.assert(dev.max < 2e-3, '边界节点在所在壁面段的原始几何面上（偏差 < 2e-3 mm，即模型自身边与面的缝）');\n"};
+window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step：O 型切分 → 删中心块 → 孔壁关联圆柱 → 网格 → BDF\nbh.reset();\nawait bh.importStep('bh_hollow_box.step');\n\nconst b = bh.blockOnSolid('V0');\nconst og = bh.ogrid([b], [bh.faceAt([0.5, 0.5, 1]), bh.faceAt([0.5, 0.5, 0])], 0.5, 5);\nbh.deleteBlocks(og.inner);\n\nconst hole = bh.boundaryFaces(c => Math.hypot(c[0] - 0.5, c[1] - 0.5) < 0.3);\nconst cyl = bh.surfaces({ type: 'cyl' })[0];\nbh.associate(hole, cyl, true);\n\nconst m = bh.mesh();\nconst dev = bh.surfaceDeviation();\nbh.print('块 ' + bh.counts().blocks + '，六面体 ' + m.hexa + '，节点 ' + m.nodes + '，最小质量 ' + m.qmin.toFixed(3) + '，平均 ' + m.qavg.toFixed(3) + '，负体积 ' + m.negative);\nbh.print('孔壁节点到圆柱面最大偏差 ' + dev.max.toExponential(2) + '（' + dev.nodes + ' 个节点）');\nbh.assert(m.hexa === 2000 && m.nodes === 2640, '与 Magix3D 同流程结果一致（2000 六面体 / 2640 节点）');\nbh.assert(m.negative === 0, '没有负体积单元');\nbh.assert(dev.max < 1e-9, '孔壁节点在圆柱面上（偏差 < 1e-9）');\nbh.exportBDF('bh_hollow_box.bdf');\n", "02_三通_不等径.js": "// 不等径三通 bh_tee.step：主管沿 X（r=0.5），支管沿 +Z（r=0.35）\nbh.reset();\nawait bh.importStep('bh_tee.step');\nconst rb = 0.35;\n\n// 主管一个块，在支管两侧各切一刀，中间块的顶面拉伸成支管块\nbh.block([-2, -0.5, -0.5], [2, 0.5, 0.5]);\nfor (const x of [-rb, rb]) bh.splitAt(bh.edgeAt([x, -0.5, -0.5]), [x, -0.5, -0.5]);\nbh.extrude(bh.faceAt([0, 0, 0.5]), 1.5, 8);\n\n// 支管根部 4 个顶点和 4 条边贴到相贯线上\nconst curve = bh.curves({ type: 'poly' })[0];\nconst jv = [[-rb, -0.5], [rb, -0.5], [rb, 0.5], [-rb, 0.5]].map(([x, y]) => bh.vertexAt([x, y, 0.5]));\nbh.associate(jv, curve, true);\nbh.associate(jv.map((v, i) => bh.edgeBetween(v, jv[(i + 1) % 4])), curve);\n\n// 侧面贴到两个圆柱面\nconst isEnd = c => Math.abs(Math.abs(c[0]) - 2) < 1e-6 || Math.abs(c[2] - 2) < 1e-6;\nconst side = bh.boundaryFaces(c => !isEnd(c));\nconst mainFaces = side.filter(f => bh.center(f)[2] < 0.6), branchFaces = side.filter(f => bh.center(f)[2] >= 0.6);\nbh.associate(mainFaces, bh.surfaces({ type: 'cyl', axis: 'x' })[0], true);\nbh.associate(branchFaces, bh.surfaces({ type: 'cyl', axis: 'z' })[0], true);\n\n// 全部块做 O 型切分，三个端面不包边\nbh.ogrid(bh.blocks(), bh.boundaryFaces(isEnd), 0.55, 4);\n\nconst m = bh.mesh();\nconst dev = bh.surfaceDeviation();\nbh.print('块 ' + bh.counts().blocks + '，六面体 ' + m.hexa + '，节点 ' + m.nodes + '，最小质量 ' + m.qmin.toFixed(3) + '，平均 ' + m.qavg.toFixed(3) + '，负体积 ' + m.negative);\nbh.print('壁面节点到圆柱面最大偏差 ' + dev.max.toExponential(2) + '（' + dev.nodes + ' 个节点）');\nbh.assert(m.negative === 0, '没有负体积单元');\nbh.assert(dev.max < 5e-5, \"壁面节点在圆柱面上（偏差 < 5e-5，即半径的 1e-4）\");\nbh.exportBDF('bh_tee.bdf');\n", "03_三通_等径.js": "// 等径三通 bh_tee_equal.step：主管沿 X，支管沿 +Z，半径都是 0.5\n// 相贯线在 (0, ±0.5, 0) 处有尖点，所以在 x=0 再切一刀，让块顶点落在尖点上\nbh.reset();\nawait bh.importStep('bh_tee_equal.step');\nconst R = 0.5, xs = R * Math.cos(Math.PI / 6), ys = R * Math.sin(Math.PI / 6);   // 支管截面上每 60° 放一个顶点\n\nbh.block([-2, -R, -R], [2, R, R]);\nfor (const x of [-xs, 0, xs]) bh.splitAt(bh.edgeAt([x, -R, -R]), [x, -R, -R]);\nbh.extrude(bh.faceAt([-xs / 2, 0, R]), 1.5, 8);\nbh.extrude(bh.faceAt([xs / 2, 0, R]), 1.5, 8);\nbh.print('粘合两个支管块：' + bh.glue(1e-6) + ' 对顶点');\nbh.setN([bh.edgeAt([-xs / 2, -R, -R]), bh.edgeAt([xs / 2, -R, -R])], 4);   // 支管下方两段各 4 格\n\nconst curve = bh.curves({ type: 'poly' })[0];\nconst kink = {}, corner = {};\nfor (const sy of [-1, 1]) {\n  kink[sy] = bh.vertexAt([0, sy * R, R]);\n  bh.moveVertex(kink[sy], [0, sy * R, 0]);\n  for (const sx of [-1, 1]) {\n    const v = corner[sx + ',' + sy] = bh.vertexAt([sx * xs, sy * R, R]);\n    bh.moveVertex(v, [sx * xs, sy * ys, Math.sqrt(R * R - ys * ys)]);\n  }\n}\nbh.associate([kink[-1], kink[1], ...Object.values(corner)], curve, true);\nconst je = [];\nfor (const sy of [-1, 1]) for (const sx of [-1, 1]) je.push(bh.edgeBetween(kink[sy], corner[sx + ',' + sy]));\nfor (const sx of [-1, 1]) je.push(bh.edgeBetween(corner[sx + ',-1'], corner[sx + ',1']));\nbh.associate(je, curve);\n\nconst isEnd = c => Math.abs(Math.abs(c[0]) - 2) < 1e-6 || Math.abs(c[2] - 2) < 1e-6;\nconst side = bh.boundaryFaces(c => !isEnd(c));\nconst mainFaces = side.filter(f => bh.center(f)[2] < 0.6), branchFaces = side.filter(f => bh.center(f)[2] >= 0.6);\nbh.associate(mainFaces, bh.surfaces({ type: 'cyl', axis: 'x' })[0], true);\nbh.associate(branchFaces, bh.surfaces({ type: 'cyl', axis: 'z' })[0], true);\n\nbh.ogrid(bh.blocks(), bh.boundaryFaces(isEnd), 0.55, 4);\n\nconst m = bh.mesh();\nconst dev = bh.surfaceDeviation();\nbh.print('块 ' + bh.counts().blocks + '，六面体 ' + m.hexa + '，节点 ' + m.nodes + '，最小质量 ' + m.qmin.toFixed(3) + '，平均 ' + m.qavg.toFixed(3) + '，负体积 ' + m.negative);\nbh.print('壁面节点到圆柱面最大偏差 ' + dev.max.toExponential(2) + '（' + dev.nodes + ' 个节点）');\nbh.exportBDF('bh_tee_equal.bdf');\nbh.assert(m.negative === 0, '没有负体积单元');\nbh.assert(dev.max < 5e-5, \"壁面节点在圆柱面上（偏差 < 5e-5，即半径的 1e-4）\");\n", "04_pipetee.js": "// pipetee.stp：主管沿 Z（r=50，z=-450…250），支管沿 +Y（r=40，到 y=250）\n// 圆柱面在 STEP 里被分成两半，相贯线也是两段，在 z=0 处接于两个几何点，所以在 z=0 也切一刀\nbh.reset();\nawait bh.importStep('pipetee.stp');\nconst R = 50, rb = 40, z0 = -450, z1 = 250, yTop = 250;\nconst qx = rb * Math.cos(Math.PI / 3), qz = rb * Math.sin(Math.PI / 3);   // 支管截面上每 60° 放一个顶点\n\nbh.block([-R, -R, z0], [R, R, z1]);\nfor (const z of [-qz, 0, qz]) bh.splitAt(bh.edgeAt([-R, -R, z]), [-R, -R, z]);\nbh.extrude(bh.faceAt([0, R, -qz / 2]), yTop - R, 10);\nbh.extrude(bh.faceAt([0, R, qz / 2]), yTop - R, 10);\nbh.print('粘合两个支管块：' + bh.glue(1e-6) + ' 对顶点');\n\n// 支管根部：z=0 的两个顶点放到几何点上，其余四个放到相贯线上\nconst yq = Math.sqrt(R * R - qz * qz), mid = {}, corner = {};\nfor (const sx of [-1, 1]) {\n  mid[sx] = bh.vertexAt([sx * R, R, 0]);\n  bh.associate(mid[sx], bh.pointAt([sx * rb, 30, 0]), true);\n}\nfor (const sz of [-1, 1]) {\n  const curve = bh.curveAt([0, 30, sz * rb]);\n  for (const sx of [-1, 1]) {\n    const v = corner[sx + ',' + sz] = bh.vertexAt([sx * R, R, sz * qz]);\n    bh.moveVertex(v, [sx * qx, yq, sz * qz]);\n    bh.associate(v, curve, true);\n  }\n  bh.associate([bh.edgeBetween(corner['-1,' + sz], corner['1,' + sz]),\n    bh.edgeBetween(corner['-1,' + sz], mid[-1]), bh.edgeBetween(corner['1,' + sz], mid[1])], curve);\n}\n\nconst isEnd = c => Math.abs(c[2] - z0) < 1e-6 || Math.abs(c[2] - z1) < 1e-6 || Math.abs(c[1] - yTop) < 1e-6;\nconst side = bh.boundaryFaces(c => !isEnd(c));\nconst mainFaces = side.filter(f => bh.center(f)[1] < 60), branchFaces = side.filter(f => bh.center(f)[1] >= 60);\n// 解析投影不看裁剪边界，主管两半是同一个圆柱，统一关联到没开孔的那一半\nconst mainCyl = bh.surfaces({ type: 'cyl', axis: 'z' }).find(s => bh.center(s)[1] < 0);\nbh.associate(mainFaces, mainCyl, true);\nfor (const s of bh.surfaces({ type: 'cyl', axis: 'y' })) {\n  const sz = Math.sign(bh.center(s)[2]);\n  bh.associate(branchFaces.filter(f => Math.sign(bh.center(f)[2]) === sz), s, true);\n}\n\nbh.setSize(12);\nbh.ogrid(bh.blocks(), bh.boundaryFaces(isEnd), 0.55, 4);\n\n// 流体边界：端面按组名导出为进口 / 出口，没有分组的外表面在导出时自动归为壁面\nbh.setGroup(bh.boundaryFaces(c => Math.abs(c[2] - z0) < 1e-6), 'inlet_main');\nbh.setGroup(bh.boundaryFaces(c => Math.abs(c[1] - yTop) < 1e-6), 'inlet_branch');\nbh.setGroup(bh.boundaryFaces(c => Math.abs(c[2] - z1) < 1e-6), 'outlet');\n\nconst m = bh.mesh();\nconst dev = bh.surfaceDeviation();\nbh.print('块 ' + bh.counts().blocks + '，六面体 ' + m.hexa + '，节点 ' + m.nodes + '，最小质量 ' + m.qmin.toFixed(3) + '，平均 ' + m.qavg.toFixed(3) + '，负体积 ' + m.negative);\nbh.print('壁面节点到圆柱面最大偏差 ' + dev.max.toExponential(2) + '（' + dev.nodes + ' 个节点，主管半径 50）');\n// 模型单位是 mm，Fluent 按 m 读取，所以乘 0.001\nconst cfd = bh.exportMSH('pipetee.msh', { scale: 0.001 });\nbh.exportCGNS('pipetee.cgns', { scale: 0.001 });\nbh.print('流体网格边界：' + cfd.boundaries.map(b => b.name + ' ' + b.type + ' ' + b.faces + ' 个面').join('，'));\nbh.exportBDF('pipetee.bdf');\nbh.assert(cfd.boundaries.length === 4 && cfd.boundaries.every(b => b.faces > 0), '3 个进出口加壁面');\nbh.assert(m.negative === 0, '没有负体积单元');\nbh.assert(dev.max < 1e-2, '壁面节点在圆柱面上（偏差 < 0.01）');\n", "05_弯肘流道_draft.js": "// draft.STEP：弯肘形流道，单位 mm。小圆口在上（z=-127.48，r=125，轴线沿 Z），向下经锥段进入弯肘段转向 -Y，\n// 再经扁平扩散段到大圆口（y=-2307.93，r≈273.3）。\n// 壁面在 STEP 里是 35 个碎面：这里把它们合并成一个几何面，块的侧面整体贴到它上面，碎边不参与分块。\n// 分块方式和三通一样：一串块沿流向排开 → 侧面关联壁面 → 整体做 O 型切分，两个端口不包边。\nbh.reset();\nawait bh.importStep('draft.STEP', { deflection: 0.0001 });\nconst q = Math.SQRT1_2, U = [1, 0, 0];\nconst mid = (a, b) => V.lerp(a, b, 0.5);\n\n// ---------- 几何：两个端口是平面，其余全是壁面 ----------\nconst planes = bh.surfaces({ type: 'plane' }).map(s => bh.surfaceInfo(s));\nconst capA = planes.find(i => i.center[2] > -130).name;                              // 小圆口\nconst capB = planes.reduce((a, b) => (a.center[1] < b.center[1] ? a : b)).name;      // 大圆口\n// 弯肘段在对称面 x=0 上的外侧、内侧两条母线，合并壁面之前先取样，用它们定中心线和各截面的朝向\nconst sample = (a, b) => {\n  const pa = bh.pointAt(a), pb = bh.pointAt(b), M = 400;\n  const c = bh.curves(i => i.ends.includes(pa) && i.ends.includes(pb))[0];\n  const flip = V.dist(bh.curvePoint(c, 0), a) > V.dist(bh.curvePoint(c, 1), a);\n  const P = Array.from({ length: M + 1 }, (_, k) => bh.curvePoint(c, flip ? 1 - k / M : k / M));\n  return P.map((p, k) => ({ p, t: V.norm(V.sub(P[Math.min(M, k + 1)], P[Math.max(0, k - 1)])) }));\n};\nconst outer = sample([0, 172.235, -686.857], [0, -999.747, -1214.7]);\nconst inner = sample([0, -179.812, -592.527], [0, -999.747, -911.661]);\n// 内侧每个点配一个外侧点，使连线垂直于两处切向的平分方向（截面大致垂直于流向）；两端按模型自带的截面\nconst pairs = [];\nfor (let i = 0, j = 0; i < inner.length; i++) {\n  if (i === inner.length - 1) j = outer.length - 1;\n  else if (i > 0) while (j < outer.length - 1 && V.dot(V.sub(outer[j].p, inner[i].p), V.add(inner[i].t, outer[j].t)) < 0) j++;\n  pairs.push({ pi: inner[i].p, po: outer[j].p, c: mid(inner[i].p, outer[j].p) });\n}\nconst arc = [0];\nfor (let i = 1; i < pairs.length; i++) arc.push(arc[i - 1] + V.dist(pairs[i - 1].c, pairs[i].c));\nconst elbow = [0, 0.2, 0.4, 0.6, 0.8, 1].map(s => Object.assign({ s }, pairs[arc.findIndex(x => x >= s * arc[arc.length - 1] - 1e-9)]));\n\nconst wall = bh.joinSurfaces(bh.surfaces().filter(s => s !== capA && s !== capB));\nconst rimA = bh.joinCurves(bh.surfaceInfo(capA).curves);\nconst rimB = bh.joinCurves(bh.surfaceInfo(capB).curves);\nbh.print('壁面 ' + wall + '（' + bh.surfaceInfo(wall).parts.length + ' 个碎面合并），小口边线 ' + rimA + '，大口边线 ' + rimB);\n\n// ---------- 截面：中心 c、截面内指向弯肘内侧的方向 w、半高 h；半宽 W 在壁面上量 ----------\n// 截面按跑道形看待（圆是 W=h 的特例），4 个角点放在两端半圆的 45° 处：x 方向 a=(W-h)+h/√2，w 方向 b=h/√2\nconst S = [];\nconst section = (c, w, h) => {\n  const W = Math.max(h, Math.abs(bh.closestOn(wall, V.add(c, V.mul(U, 3 * h))).p[0]));\n  S.push({ c, w, a: W - h + h * q, b: h * q });\n};\nsection([0, 0, -127.479], [0, -1, 0], 125);                                            // 小圆口\nsection([0, 0, -501.856], [0, -1, 0], 170.44);                                         // 锥段末端\nfor (const e of elbow) section(e.c, V.norm(V.sub(e.pi, e.po)), V.dist(e.pi, e.po) / 2);   // 弯肘段：圆 → 跑道形\nconst cD = S[S.length - 1].c, cE = [0, -1895.85, -979.7545];\nsection(mid(cD, cE), [0, 0, 1], (151.518 + 234.9455) / 2);                             // 扁平扩散段中间\nsection(cE, [0, 0, 1], 234.9455);                                                      // 跑道形末端\nsection([0, -2307.93, -941.39], [0, 0, 1], 273.31);                                    // 大圆口\n\n// ---------- 一串块：先建一个长条块，按截面数切开，再把每一圈 4 个顶点搬到壁面上 ----------\nconst n = S.length - 1, sgn = [[-1, -1], [1, -1], [1, 1], [-1, 1]];\nbh.block([-1, -1, 0], [1, 1, n]);\nfor (let i = 1; i < n; i++) bh.splitAt(bh.edgeAt([-1, -1, i]), [-1, -1, i]);\nconst ring = S.map((s, i) => sgn.map(([sx, sy]) => bh.vertexAt([sx, sy, i])));\nS.forEach((s, i) => sgn.forEach(([sx, sy], k) => {\n  const guess = V.add(s.c, V.add(V.mul(U, sx * s.a), V.mul(s.w, sy * s.b)));\n  bh.moveVertex(ring[i][k], bh.closestOn(i === 0 ? rimA : i === n ? rimB : wall, guess).p);\n}));\n\n// ---------- 关联：端口一圈贴边线，侧面贴壁面，端面贴端口平面 ----------\nconst ringEdges = r => r.map((v, k) => bh.edgeBetween(v, r[(k + 1) % 4]));\nbh.associate(ring[0].concat(ringEdges(ring[0])), rimA, true);\nbh.associate(ring[n].concat(ringEdges(ring[n])), rimB, true);\nconst endA = bh.faceAt(V.mean(ring[0].map(v => bh.pos(v)))), endB = bh.faceAt(V.mean(ring[n].map(v => bh.pos(v))));\nbh.associate(bh.boundaryFaces().filter(f => f !== endA && f !== endB), wall, true);\nbh.associate(endA, capA, false);\nbh.associate(endB, capB, false);\n\n// ---------- O 型切分（两个端口不包边），贴壁一层加密 ----------\nbh.setSize(30);\nconst v0 = ring[0][0], edgesAt = v => bh.edges().filter(e => e.slice(1).split('-').includes(v.slice(1)));\nconst before = edgesAt(v0);\nbh.ogrid(bh.blocks(), [endA, endB], 0.6, 6);\nconst radial = edgesAt(v0).find(e => !before.includes(e));                              // 壁面顶点到内圈顶点的那条边\nbh.setLaw(radial, { type: 'geo', r: 1.25 }, { parallel: true, from: v0 });\n\nconst m = bh.mesh();\nconst dev = bh.surfaceDeviation();\nbh.print('块 ' + bh.counts().blocks + '，六面体 ' + m.hexa + '，节点 ' + m.nodes + '，最小质量 ' + m.qmin.toFixed(3) + '，平均 ' + m.qavg.toFixed(3) + '，负体积 ' + m.negative);\nbh.print('边界节点到关联几何面的最大距离 ' + dev.max.toExponential(2) + ' mm（' + dev.nodes + ' 个节点）');\n// 自由曲面投影到 STEP 的原始几何（B-Rep）。独立核对：在两处已知半径的圆弧上取点，量它们到壁面的距离\n// （按三角化投影时这个数是弦高误差 0.046 mm；圆弧的坐标是从模型上量出来的，只准到千分之几毫米）\nlet chord = 0;\nfor (let k = 0; k < 720; k++) {\n  const t = k * Math.PI / 360;\n  chord = Math.max(chord, bh.closestOn(wall, [125 * Math.cos(t), 125 * Math.sin(t), -132.5]).d);\n  if (Math.cos(t) > 0) for (const sx of [-1, 1]) chord = Math.max(chord, bh.closestOn(wall, [sx * (179.499 + 151.518 * Math.cos(t)), -999.747, -1063.1805 + 151.518 * Math.sin(t)]).d);\n}\nbh.print('已知半径的圆弧（r=125 圆柱段、弯肘出口 r=151.5）上的抽样点到壁面的距离最大 ' + chord.toFixed(3) + ' mm');\nbh.exportBDF('draft.bdf');\nbh.assert(m.negative === 0, '没有负体积单元');\nbh.assert(dev.max < 1e-6, '边界节点在原始几何面上（偏差 < 1e-6 mm）');\nbh.assert(chord < 0.01, '壁面投影用的是原始几何而不是三角化（抽样点距离 < 0.01 mm）');\n", "06_弯肘流道_draft_保留截面线.js": "// draft.STEP 优化版：沿流道方向的特征线去掉，其余（绕流道一圈的截面特征线）保留。\n// 做法：从小圆口出发一圈一圈往下游数，壁面自然分成若干\"环带\"。同一环带里两个面之间的线就是沿流向的特征线，\n// 把这一带的面合并成一个几何面，线随之消失；相邻两个环带之间的线是截面特征线，合并成一条闭合线保留下来。\n// 分块：每条截面特征线上放一圈 4 个块顶点，这一圈块边关联到特征线上；长的环带中间再加几个截面。\n// 每个块的侧面只关联它所在环带的几何面，最后整体做 O 型切分，两个端口不包边。\nbh.reset();\nawait bh.importStep('draft.STEP', { deflection: 0.0001 });\nconst q = Math.SQRT1_2, U = [1, 0, 0], SIZE = 30, PITCH = 260;   // 网格尺寸；环带长度超过 PITCH 就在中间加截面\nconst mid = (a, b) => V.lerp(a, b, 0.5);\n\n// ---------- 几何：两个端口是平面；壁面按环带分组 ----------\nconst planes = bh.surfaces({ type: 'plane' }).map(s => bh.surfaceInfo(s));\nconst capA = planes.find(i => i.center[2] > -130).name;                              // 小圆口\nconst capB = planes.reduce((a, b) => (a.center[1] < b.center[1] ? a : b)).name;      // 大圆口\nconst done = new Set([capA]), loops = [bh.surfaceInfo(capA).curves], bands = [], seams = [];\nfor (;;) {\n  const front = loops[loops.length - 1];\n  const band = [...new Set(front.flatMap(c => bh.curveInfo(c).surfaces))].filter(s => !done.has(s));\n  if (band.includes(capB)) break;\n  if (!band.length) throw new Error('环带没有走到大圆口');\n  band.forEach(s => done.add(s));\n  const cnt = {};\n  for (const s of band) for (const c of bh.surfaceInfo(s).curves) cnt[c] = (cnt[c] || 0) + 1;\n  bands.push(band);\n  seams.push(Object.keys(cnt).filter(c => cnt[c] === 2));                           // 环带内部的线：沿流向，去掉\n  loops.push(Object.keys(cnt).filter(c => cnt[c] === 1 && !front.includes(c)));     // 环带下游一圈：截面特征线，保留\n}\nbh.assert(done.size === bh.surfaces().length - 1, '全部壁面都分进了环带（' + bands.length + ' 个环带，' + bands.map(b => b.length).join('+') + ' 个面）');\nconst nSeam = seams.flat().length, nLoop = loops.flat().length;\nbh.assert(nSeam + nLoop === bh.curves().length, '每条几何线要么沿流向、要么是截面线（' + nSeam + ' + ' + nLoop + ' = ' + bh.curves().length + '）');\n\n// 对称面 x=0 上的沿流向线在合并之前先取样：环带里有内外两条时，用它们定中间截面的中心和朝向\nconst rough = loops.map(l => V.mean(l.map(c => bh.curveInfo(c).center)));\nconst sample = (c, from) => {\n  const M = 400, flip = V.dist(bh.curvePoint(c, 0), from) > V.dist(bh.curvePoint(c, 1), from);\n  const P = Array.from({ length: M + 1 }, (_, k) => bh.curvePoint(c, flip ? 1 - k / M : k / M));\n  return P.map((p, k) => ({ p, t: V.norm(V.sub(P[Math.min(M, k + 1)], P[Math.max(0, k - 1)])) }));\n};\nconst inPlane = c => [0, 0.25, 0.5, 0.75, 1].every(s => Math.abs(bh.curvePoint(c, s)[0]) < 1e-3);\nconst profiles = seams.map((l, i) => l.filter(inPlane).map(c => sample(c, rough[i])));\n\nconst bandS = bands.map(b => (b.length > 1 ? bh.joinSurfaces(b) : b[0]));\nconst loopC = loops.map(l => (l.length > 1 ? bh.joinCurves(l) : l[0]));\nbh.print('去掉沿流向特征线 ' + nSeam + ' 条；保留截面特征线 ' + loopC.length + ' 圈（原 ' + nLoop + ' 段）：' + loopC.join(' '));\n\n// ---------- 截面：中心 c、截面内指向弯肘内侧的方向 w、半宽 W（x 方向）、半高 h（w 方向） ----------\n// 截面按跑道形看待（圆是 W=h 的特例），4 个角点放在两端半圆的 45° 处\nconst corner = (W, h) => (W >= h ? { a: W - h + h * q, b: h * q } : { a: W * q, b: h - W + W * q });\nconst nb = bands.length;\nconst LP = loopC.map(c => Array.from({ length: 720 }, (_, k) => bh.curvePoint(c, k / 720)));\nconst c0 = LP.map(P => V.mean(P));\nconst loopSec = LP.map((P, i) => {\n  const flow = i < nb ? V.sub(c0[i + 1], c0[i]) : V.sub(c0[i], c0[i - 1]);\n  let nr = [0, 0, 0];\n  P.forEach((p, k) => { nr = V.add(nr, V.cross(V.sub(p, c0[i]), V.sub(P[(k + 1) % P.length], c0[i]))); });\n  if (V.dot(nr, flow) < 0) nr = V.mul(nr, -1);\n  const w = V.norm(V.cross(V.norm(nr), U)), ws = P.map(p => V.dot(V.sub(p, c0[i]), w));\n  const lo = Math.min(...ws), hi = Math.max(...ws), W = Math.max(...P.map(p => Math.abs(p[0]))), h = (hi - lo) / 2;\n  const c = V.add([0, c0[i][1], c0[i][2]], V.mul(w, (hi + lo) / 2));\n  return Object.assign({ c, w, h, on: loopC[i] }, corner(W, h));\n});\nconst between = (i, c, w, h) => {                                                    // 环带 i 中间的截面，半宽在环带面上量\n  const W = Math.abs(bh.closestOn(bandS[i], V.add(c, V.mul(U, 3 * h))).p[0]);\n  return Object.assign({ c, w, h, on: bandS[i] }, corner(W, h));\n};\nconst S = [], segBand = [];\nfor (let i = 0; i < nb; i++) {\n  const A = loopSec[i], B = loopSec[i + 1], extra = [];\n  if (profiles[i].length === 2) {\n    // 内侧每个点配一个外侧点，使连线垂直于两处切向的平分方向（截面大致垂直于流向）\n    const side = P => V.dot(V.sub(P[0].p, A.c), A.w), [inner, outer] = side(profiles[i][0]) > side(profiles[i][1]) ? profiles[i] : [profiles[i][1], profiles[i][0]];\n    const pairs = [];\n    for (let k = 0, j = 0; k < inner.length; k++) {\n      if (k === inner.length - 1) j = outer.length - 1;\n      else if (k > 0) while (j < outer.length - 1 && V.dot(V.sub(outer[j].p, inner[k].p), V.add(inner[k].t, outer[j].t)) < 0) j++;\n      pairs.push({ pi: inner[k].p, po: outer[j].p, c: mid(inner[k].p, outer[j].p) });\n    }\n    const arc = [0];\n    for (let k = 1; k < pairs.length; k++) arc.push(arc[k - 1] + V.dist(pairs[k - 1].c, pairs[k].c));\n    const len = arc[arc.length - 1], m = Math.max(1, Math.round(len / PITCH));\n    for (let k = 1; k < m; k++) {\n      const e = pairs[arc.findIndex(x => x >= k / m * len)];\n      extra.push(between(i, e.c, V.norm(V.sub(e.pi, e.po)), V.dist(e.pi, e.po) / 2));\n    }\n  } else {\n    const m = Math.max(1, Math.round(V.dist(A.c, B.c) / PITCH));\n    for (let k = 1; k < m; k++) extra.push(between(i, V.lerp(A.c, B.c, k / m), V.norm(V.lerp(A.w, B.w, k / m)), A.h + (B.h - A.h) * k / m));\n  }\n  for (const s of [A].concat(extra)) { S.push(s); segBand.push(i); }\n}\nS.push(loopSec[nb]);\nbh.print('截面 ' + S.length + ' 个：' + loopC.length + ' 个在特征线上，' + (S.length - loopC.length) + ' 个加在环带中间');\n\n// ---------- 一串块：先建一个长条块，按截面数切开，再把每一圈 4 个顶点搬到特征线或环带面上 ----------\nconst n = S.length - 1, sgn = [[-1, -1], [1, -1], [1, 1], [-1, 1]];\nbh.block([-1, -1, 0], [1, 1, n]);\nfor (let i = 1; i < n; i++) bh.splitAt(bh.edgeAt([-1, -1, i]), [-1, -1, i]);\nconst ring = S.map((s, i) => sgn.map(([sx, sy]) => bh.vertexAt([sx, sy, i])));\nS.forEach((s, i) => sgn.forEach(([sx, sy], k) => {\n  const guess = V.add(s.c, V.add(V.mul(U, sx * s.a), V.mul(s.w, sy * s.b)));\n  bh.moveVertex(ring[i][k], bh.closestOn(s.on, guess).p);\n}));\n\n// ---------- 关联：特征线上的一圈贴特征线，每个块的侧面贴所在环带的面，端面贴端口平面 ----------\nconst ringEdges = r => r.map((v, k) => bh.edgeBetween(v, r[(k + 1) % 4]));\nS.forEach((s, i) => { if (s.on[0] === 'C') bh.associate(ring[i].concat(ringEdges(ring[i])), s.on, true); });\nconst quad = vs => bh.faceAt(V.mean(vs.map(v => bh.pos(v))));\nfor (let i = 0; i < n; i++) {\n  bh.associate([0, 1, 2, 3].map(k => quad([ring[i][k], ring[i][(k + 1) % 4], ring[i + 1][(k + 1) % 4], ring[i + 1][k]])), bandS[segBand[i]], true);\n}\nconst endA = quad(ring[0]), endB = quad(ring[n]);\nbh.associate(endA, capA, false);\nbh.associate(endB, capB, false);\n\n// ---------- O 型切分（两个端口不包边），贴壁加密 ----------\nbh.setSize(SIZE);\nconst v0 = ring[0][0], edgesAt = v => bh.edges().filter(e => e.slice(1).split('-').includes(v.slice(1)));\nconst before = edgesAt(v0);\nbh.ogrid(bh.blocks(), [endA, endB], 0.6, 6);\nconst radial = edgesAt(v0).find(e => !before.includes(e));                              // 壁面顶点到内圈顶点的那条边\nbh.setLaw(radial, { type: 'geo', r: 1.25 }, { parallel: true, from: v0 });\n// 入口两圈特征线之间只有 8~10 mm，比网格尺寸薄：紧跟其后的长段沿流向从薄的一端等比放大，避免尺寸突变\nfor (let i = 1; i < n; i++) {\n  const thin = V.dist(S[i - 1].c, S[i].c), len = V.dist(S[i].c, S[i + 1].c), N = Math.round(len / SIZE);\n  if (!(thin < SIZE / 2 && len > 3 * SIZE)) continue;\n  let lo = 1.0001, hi = 2;\n  for (let it = 0; it < 60; it++) { const r = (lo + hi) / 2; if (len * (r - 1) / (Math.pow(r, N) - 1) > thin) lo = r; else hi = r; }\n  bh.setLaw(bh.edgeBetween(ring[i][0], ring[i + 1][0]), { type: 'geo', r: +lo.toFixed(3) }, { parallel: true, from: ring[i][0] });\n  bh.print('第 ' + (i + 1) + ' 段沿流向等比 ' + lo.toFixed(3) + '（上游薄段厚 ' + thin.toFixed(1) + ' mm）');\n}\n\nconst m = bh.mesh();\nconst dev = bh.surfaceDeviation();\nbh.print('块 ' + bh.counts().blocks + '，六面体 ' + m.hexa + '，节点 ' + m.nodes + '，最小质量 ' + m.qmin.toFixed(3) + '，平均 ' + m.qavg.toFixed(3) + '，负体积 ' + m.negative);\nbh.print('边界节点到所在环带几何面的最大距离 ' + dev.max.toExponential(2) + ' mm（' + dev.nodes + ' 个节点）');\nbh.exportBDF('draft_sections.bdf');\nbh.assert(m.negative === 0, '没有负体积单元');\n// 截面特征线上的节点放在 B-Rep 的边上，draft.STEP 里边和相邻面本身有约 4.5e-4 mm 的缝，偏差就是这个量\nbh.assert(dev.max < 2e-3, '边界节点在所在环带的原始几何面上（偏差 < 2e-3 mm，即模型自身边与面的缝）');\n", "07_蜗壳_case.js": "// 蜗壳（caseinlet.STEP 进口管 + caseoutlet.STEP 螺旋段），单位 mm，两个零件在 y=0 平面对接，这里连成一个共节点的整体网格。\n// 流向：圆形进口（y=600，r=127.5）→ 进口管沿 -y → y=0 → 螺旋段绕 Z 轴顺时针转 333° → 隔舌处的封头。\n// 出口是 r=496.658、高 35.4 的圆柱带（通向固定导叶），沿整个螺旋段和进口管的前 21.7° 都有。\n// 截面形状：一个圆，靠轴一侧被\"座环\"顶进来一块：出口带 E-E，两边各有一圈 R≈9.5 的圆唇（K 是唇的最外点），再经喉部壁面到\n// 与外圆弧相交的棱线 C（进口处夹角约 80°，到隔舌处只剩 30°）。每个截面放 12 个壁面顶点和 2 个内部顶点 X，分成 7 个块：\n//        C+ ──── Q+ ──── D+\n//        │   T1   │   T2   │\n//   E+ ─ K+ ──── X+ ──── R+          S 只在有出口带的截面上（贴着出口带，上下两面是圆唇的下半圈）\n//   │ S  │   M1   │   M2   │          外圆弧被 C Q D R 分成 7 段，每段不超过 45°\n//   E- ─ K- ──── X- ──── R-\n//        │   B1   │   B2   │\n//        C- ──── Q- ──── D-\n// 沿流向排成一串（进口管 12 个截面，螺旋段每 10° 一个，最后几个截面逐步转到封头的斜面上），再整体做两次 O 型切分；\n// 进口圆面、出口带、封头不包边。外面一圈是贴壁层，它的内圈沿壁面等距，所以绕一周层厚不变；\n// 里面再套一圈过渡层，内圈在外圆弧上是直线，把圆形过渡到芯部的多边形。两圈的厚度都随截面大小变，在棱线的尖角里收窄。\n// 进口管里隔舌附近的碎面（S4/S5 的舌尖、S8）不单独分块，和圆管壁面合并成一个几何面，块面整体贴上去。\nbh.reset();\nawait bh.importStep('caseinlet.STEP', { deflection: 0.0001 });\nawait bh.importStep('caseoutlet.STEP', { deflection: 0.0001 });\nconst R0 = 496.658, H = 17.7, RAD = Math.PI / 180, SG = [-1, 1];\nconst SIZE = 18;                                                                       // 网格尺寸\n// 贴壁层：壁面函数的配置（水、进口流速约 5 m/s 时 y+≈60）。第一层 0.3，增长率 1.2，10 层，总厚 TBL≈7.8；\n// 截面小或夹角尖、放不下 TBL 的地方整体按比例变薄，层数不变\nconst NL = 10, RATIO = 1.2, H1 = 0.3, TBL = H1 * (Math.pow(RATIO, NL) - 1) / (RATIO - 1);\n// 过渡层：NB 层，接着贴壁层最后一层按 RB 继续长，总厚 TB；出口带上（两圈圆唇之间只有 35.4 高）只给 TBE\nconst NB = 4, RB = 1.35, TB = H1 * Math.pow(RATIO, NL) * (Math.pow(RB, NB) - 1) / (RB - 1), TBE = 3.5;\nconst LF = [0.35, 0.55];                                                               // 棱线处两圈辐条长度的上限：到相邻顶点距离的比例\nconst cyl = (r, deg, z) => [r * Math.cos(deg * RAD), r * Math.sin(deg * RAD), z];\nconst rad = p => Math.hypot(p[0], p[1]);\nconst [VIN, VSP] = bh.solids();\nconst curveNear = (v, p) => {\n  let best = null, bd = Infinity;\n  for (const c of bh.curves(i => i.solid === v)) { const d = bh.closestOn(c, p).d; if (d < bd) { bd = d; best = c; } }\n  return best;\n};\nconst sample = (c, M) => Array.from({ length: M + 1 }, (_, k) => bh.curvePoint(c, k / M));\nconst on = x => p => bh.closestOn(x, p).p;\n\n// ---------- 进口管的几何 ----------\nconst sIn = bh.surfaces(i => i.solid === VIN).map(s => bh.surfaceInfo(s));\nconst portIn = sIn.find(i => i.type === 'plane' && i.center[1] > 300).name;            // 进口圆面 y=600\nconst stripIn = sIn.find(i => i.type === 'cyl').name;                                  // 出口带（0 ~ 21.7°）\n// 棱线（喉部壁面 / 隔舌面与外壁的交线）有一段合并壁面后会消失，先取样；按 y 排序后可以按 y 插值\nconst ridgeIn = {};\nfor (const s of SG) {\n  const pts = [[458.1, 46.7, s * 53.4], [455.9, 119, s * 54.5], [462, 193.2, s * 66.4]].flatMap(p => sample(curveNear(VIN, p), 300));\n  ridgeIn[s] = pts.sort((a, b) => a[1] - b[1]);\n}\nconst atY = (pts, Y) => {\n  const k = pts.findIndex(p => p[1] >= Y);\n  if (k <= 0) return pts[k < 0 ? pts.length - 1 : 0].slice();\n  const a = pts[k - 1], b = pts[k];\n  return V.lerp(a, b, b[1] > a[1] ? (Y - a[1]) / (b[1] - a[1]) : 0);\n};\n// 壁面分两组合并：y<125 的外壁（S0 S3）一组；其余（圆管 S1 S2、隔舌面 S8、带圆唇的喉部壁面 S4 S5）一组。\n// 这样 y<125 那段棱线和 y=125 的一圈接缝还留着，隔舌附近的碎线（舌尖、隔舌面与圆管的交线）都并掉了\nconst meshIn = sIn.filter(i => i.type === 'mesh'), lowIn = meshIn.filter(i => i.bbox[1][1] < 126 && Math.abs(i.center[2]) > 60).map(i => i.name);\nconst outerLow = bh.joinSurfaces(lowIn), wallIn = bh.joinSurfaces(meshIn.map(i => i.name).filter(x => !lowIn.includes(x)));\nconst rimIn = bh.joinCurves(bh.surfaceInfo(portIn).curves);\nconst Y_SEAM = 125.035, seamIn = bh.joinCurves(SG.map(s => curveNear(VIN, [600, Y_SEAM, s * 124.2])));\nconst cutArc = bh.joinCurves(SG.map(s => curveNear(VIN, [600.9, 0, s * 123.7])));     // y=0 截面：外圆弧\nconst ridgeLow = {}, cutLip = {}, edgeIn = {};\nfor (const s of SG) {\n  ridgeLow[s] = bh.joinCurves([curveNear(VIN, [458.1, 46.7, s * 53.4]), curveNear(VIN, [455.9, 119, s * 54.5])]);\n  cutLip[s] = curveNear(VIN, [492.2, 0, s * 42.2]);\n  edgeIn[s] = curveNear(VIN, [487.81, 93.32, s * H]);\n}\nconst cutStrip = curveNear(VIN, [R0, 0, 0]), endIn = curveNear(VIN, [461.59, 183.314, 0]);\nconst A_END = Math.atan2(183.314, 461.59) / RAD;                                       // 进口管里出口带的尽头\n\n// ---------- 螺旋段的几何 ----------\nconst sSp = bh.surfaces(i => i.solid === VSP).map(s => bh.surfaceInfo(s));\nconst stripSp = bh.joinSurfaces(sSp.filter(i => i.type === 'cyl').map(i => i.name));\nconst diag = i => V.dist(i.bbox[0], i.bbox[1]);\nconst meshSp = sSp.filter(i => i.type === 'mesh').sort((a, b) => diag(a) - diag(b));\nconst capSp = meshSp[0].name;                                                          // 隔舌处的封头\nconst byZ = meshSp.slice(1).sort((a, b) => a.center[2] - b.center[2]);\nconst throatSp = { '-1': byZ[1].name, 1: byZ[2].name };                                // 圆唇 + 喉部壁面\nconst outerSp = bh.joinSurfaces([byZ[0].name, byZ[3].name]);\nconst ridgeSp = {}, edgeSp = {}, capLip = {};\nfor (const s of SG) {\n  ridgeSp[s] = curveNear(VSP, cyl(465.1, 175.6, s * 52.3));\n  edgeSp[s] = bh.joinCurves([curveNear(VSP, [0, -R0, s * H]), curveNear(VSP, cyl(R0, 100, s * H))]);\n  capLip[s] = curveNear(VSP, [441, 246.8, s * 26.3]);\n}\nconst capEnd = curveNear(VSP, [442.47, 225.58, 0]);\nconst capArc = bh.joinCurves(SG.map(s => curveNear(VSP, [437.5, 283.1, s * 26.7])));\n// 棱线按转角取点：从 θ=0 一端出发，角度连续地往负方向数\nconst ridgeAt = {}, ridgePts = {};\nfor (const s of SG) {\n  const P = sample(ridgeSp[s], 4000);\n  if (V.dist(P[0], [458.368, 0, s * 53.878]) > V.dist(P[P.length - 1], [458.368, 0, s * 53.878])) P.reverse();\n  const ang = [0];\n  ridgePts[s] = P;\n  for (let k = 1; k < P.length; k++) {\n    let d = (Math.atan2(P[k][1], P[k][0]) - Math.atan2(P[k - 1][1], P[k - 1][0])) / RAD;\n    d -= 360 * Math.round(d / 360);\n    ang.push(ang[k - 1] + d);\n  }\n  ridgeAt[s] = th => {\n    const k = ang.findIndex(x => x <= th);\n    if (k <= 0) return P[k < 0 ? P.length - 1 : 0].slice();\n    return bh.closestOn(ridgeSp[s], V.lerp(P[k - 1], P[k], (th - ang[k - 1]) / (ang[k] - ang[k - 1]))).p;\n  };\n}\nbh.print('进口管：壁面 ' + wallIn + '（' + bh.surfaceInfo(wallIn).parts.join(' ') + ' 合并）和 ' + outerLow + '（' + bh.surfaceInfo(outerLow).parts.join(' ') + ' 合并），出口带 ' + stripIn + '，进口圆面 ' + portIn);\nbh.print('螺旋段：外壁 ' + outerSp + '，喉部 ' + throatSp[-1] + ' ' + throatSp[1] + '，出口带 ' + stripSp + '，封头 ' + capSp);\n\n// ---------- 截面 ----------\n// 每个截面：顶点 E K C Q D R X（各有 z<0、z>0 两个），截面内的二维坐标 (a 向外, b 沿 z)，外圆弧的圆心 a0、半径 rho，\n// walls(s) = 棱线两侧的几何（外壁, 喉部一侧）\nconst YS = [600, 525, 455, 385, 320, 258, 199, 160, Y_SEAM, 85, 42, 0], JR = 4, JS = 6, JM = 8, J0 = YS.length - 1;   // 第一个有棱线的截面、出口带的尽头、y=125 的接缝、y=0\nconst TH = [];\nfor (let k = 1; k <= 31; k++) TH.push(-10 * k);\nTH.push(-318);\nconst S = [];\n// 圆唇最外点：在几个高度上各找一次壁面最近点，取离轴最远的\nconst lipTop = (surf, deg, s) => {\n  let best = null;\n  for (const z of [22, 24, 26, 28, 30]) { const q = bh.closestOn(surf, cyl(R0 + 25, deg, s * z)).p; if (!best || rad(q) > rad(best)) best = q; }\n  return best;\n};\n// 外圆弧上的 R D Q：按 C 的圆心角等分；X 在 K-R 连线上靠 K 一侧，略偏向 Q\nconst arcPoints = (sec, C, put) => {\n  const c = sec.to2(C(1)), phiC = Math.atan2(Math.abs(c[1]), c[0] - sec.a0), phiR = 0.14 * phiC, step = (phiC - phiR) / 3;\n  const at = (phi, s) => put(sec.to3(sec.a0 + sec.rho * Math.cos(phi), s * sec.rho * Math.sin(phi)));\n  sec.C = SG.map(C); sec.R = SG.map(s => at(phiR, s)); sec.D = SG.map(s => at(phiR + step, s)); sec.Q = SG.map(s => at(phiR + 2 * step, s));\n};\nconst inside = sec => { sec.X = [0, 1].map(i => V.lerp(V.lerp(sec.K[i], sec.R[i], 0.36), sec.Q[i], 0.12)); };\nYS.forEach((Y, j) => {\n  const outer = j > JM ? outerLow : wallIn;\n  const sec = { to3: (a, b) => [a, Y, b], to2: p => [p[0], p[2]], walls: () => [outer, wallIn] };\n  const ao = bh.closestOn(outer, [900, Y, 0]).p[0];\n  if (Y > 330) {\n    // 圆管段：左侧没有特征，C、K 也放在圆上\n    const al = bh.closestOn(wallIn, [300, Y, 0]).p[0], put = on(j === 0 ? rimIn : wallIn);\n    sec.a0 = (ao + al) / 2; sec.rho = (ao - al) / 2;\n    arcPoints(sec, s => put(sec.to3(sec.a0 + sec.rho * Math.cos(155 * RAD), s * sec.rho * Math.sin(155 * RAD))), put);\n    sec.K = SG.map(s => put([sec.a0 - sec.rho - 15, Y, s * 27]));\n  } else {\n    const c = atY(ridgeIn[1], Y);\n    sec.a0 = (ao * ao - c[0] * c[0] - c[2] * c[2]) / (2 * (ao - c[0])); sec.rho = ao - sec.a0;\n    // y=0 是和螺旋段共用的截面，y=125 是外壁两组面的接缝：外圆弧上的顶点放在这两圈线上\n    arcPoints(sec, s => atY(ridgeIn[s], Y), on(j === J0 ? cutArc : j === JM ? seamIn : outer));\n    if (j === J0) sec.K = SG.map(s => bh.closestOn(cutLip[s], lipTop(wallIn, 0, s)).p);\n    else sec.K = j > JS ? SG.map(s => lipTop(wallIn, Math.asin(Y / R0) / RAD, s)) : SG.map(s => bh.closestOn(wallIn, [455, Y, s * 27]).p);\n    if (j >= JS) sec.E = SG.map(s => cyl(R0, j === JS ? A_END : Math.asin(Y / R0) / RAD, s * H));\n  }\n  inside(sec);\n  S.push(sec);\n});\nTH.forEach(th => {\n  const sec = { to3: (a, b) => cyl(a, th, b), to2: p => [rad(p), p[2]], walls: s => [outerSp, throatSp[s]] };\n  const ao = rad(bh.closestOn(outerSp, cyl(900, th, 0)).p), c = sec.to2(ridgeAt[1](th));\n  sec.a0 = (ao * ao - c[0] * c[0] - c[1] * c[1]) / (2 * (ao - c[0])); sec.rho = ao - sec.a0;\n  arcPoints(sec, s => ridgeAt[s](th), on(outerSp));\n  sec.K = SG.map(s => lipTop(throatSp[s], th, s));\n  sec.E = SG.map(s => cyl(R0, th, s * H));\n  inside(sec);\n  S.push(sec);\n});\n// 螺旋段的尽头（封头）是一个几乎顺着流向的斜平面。最后一个径向截面和封头平面交于外壁外侧的一条竖线 PV，\n// 中间再放 NF 个截面，绕这条竖线逐步转过去，最后几段就都是规整的扇形，不用一段从径向截面直接歪到封头上\nconst O = [442.473, 225.582, 0], apex = [433.625, 313.454, 0], u = V.norm(V.sub(apex, O)), NF = 3;\n{\n  const th = TH[TH.length - 1] * RAD, rd = [Math.cos(th), Math.sin(th), 0];\n  const PV = V.add(O, V.mul(u, (O[0] * rd[1] - rd[0] * O[1]) / (rd[0] * u[1] - u[0] * rd[1]))), A0 = rad(PV);\n  const p0 = th + Math.PI, p1 = Math.atan2(-u[1], -u[0]), dp = p1 - p0 - 2 * Math.PI * Math.round((p1 - p0) / 2 / Math.PI);\n  for (let f = 1; f <= NF; f++) {\n    const phi = p0 + dp * f / (NF + 1), d = [Math.cos(phi), Math.sin(phi), 0], nrm = [-d[1], d[0], 0];\n    const flat = p => V.sub(p, V.mul(nrm, V.dot(V.sub(p, PV), nrm)));                  // 落到截面所在平面上\n    const onP = x => p => { for (let it = 0; it < 8; it++) p = bh.closestOn(x, flat(p)).p; return p; };\n    const sec = { to3: (a, b) => V.add(V.add(PV, V.mul(d, A0 - a)), [0, 0, b]), to2: p => [A0 - V.dot(V.sub(p, PV), d), p[2]], walls: s => [outerSp, throatSp[s]] };\n    const atR = r => { let lo = A0 - 150, hi = A0; for (let it = 0; it < 50; it++) { const m = (lo + hi) / 2; if (rad(sec.to3(m, 0)) < r) lo = m; else hi = m; } return sec.to3((lo + hi) / 2, 0); };\n    // 棱线和这个平面的交点（离 PV 最近的那个）\n    const ridge = {};\n    for (const s of SG) {\n      const P = ridgePts[s], h = p => V.dot(V.sub(p, PV), nrm);\n      let best = null;\n      for (let k = 1; k < P.length; k++) if (h(P[k - 1]) * h(P[k]) <= 0) {\n        const q = V.lerp(P[k - 1], P[k], h(P[k - 1]) / ((h(P[k - 1]) - h(P[k])) || 1));\n        if (!best || V.dist(q, PV) < V.dist(best, PV)) best = q;\n      }\n      ridge[s] = onP(ridgeSp[s])(best);\n    }\n    const ao = sec.to2(onP(outerSp)(sec.to3(A0 - 30, 0)))[0], c = sec.to2(ridge[1]);\n    sec.a0 = (ao * ao - c[0] * c[0] - c[1] * c[1]) / (2 * (ao - c[0])); sec.rho = ao - sec.a0;\n    arcPoints(sec, s => ridge[s], onP(outerSp));\n    const e0 = atR(R0), k0 = atR(505.4), deg = Math.atan2(k0[1], k0[0]) / RAD;\n    sec.K = SG.map(s => onP(throatSp[s])(lipTop(throatSp[s], deg, s)));\n    sec.E = SG.map(s => [e0[0], e0[1], s * H]);\n    inside(sec);\n    S.push(sec);\n  }\n}\n{\n  // 封头：顶点放在它的轮廓线上\n  const sec = { to3: (a, b) => V.add(V.add(O, V.mul(u, a)), [0, 0, b]), to2: p => [V.dot(V.sub(p, O), u), p[2]], a0: 28, rho: 34, walls: s => [capArc, capLip[s]] };\n  sec.E = SG.map(s => [O[0], O[1], s * H]);\n  sec.K = SG.map(s => bh.closestOn(capLip[s], [441, 246.8, s * 26.3]).p);\n  sec.C = SG.map(s => bh.pos(bh.pointAt([441.52, 240.721, s * 34.199])));\n  sec.R = SG.map(s => bh.closestOn(capArc, sec.to3(86.5, s * 8)).p);\n  sec.D = SG.map(s => bh.closestOn(capArc, sec.to3(66, s * 24)).p);\n  sec.Q = SG.map(s => bh.closestOn(capArc, sec.to3(31, s * 34)).p);\n  inside(sec);\n  sec.X = sec.X.map(on(capSp));\n  S.push(sec);\n}\nconst n = S.length - 1;\nbh.print('截面 ' + S.length + ' 个：进口管 ' + YS.length + '（y=' + YS.join(' ') + '），螺旋段 ' + TH.length + '（每 10°）+ 转向封头的 ' + NF + ' 个，封头 1');\n\n// ---------- 一串块：先在抽象坐标里建 3×3×n 的格子，删掉用不到的，再把每个截面的顶点搬到位 ----------\nbh.block([0, 0, 0], [3, 3, n]);\nfor (const x of [1, 2]) bh.splitAt(bh.edgeAt([x - 0.5, 0, 0]), [x, 0, 0]);\nfor (const y of [1, 2]) bh.splitAt(bh.edgeAt([0, y - 0.5, 0]), [0, y, 0]);\nfor (let j = 1; j < n; j++) bh.splitAt(bh.edgeAt([0, 0, j]), [0, 0, j]);\nbh.deleteBlocks(bh.blocks(c => c[0] < 1 && (c[1] < 1 || c[1] > 2 || c[2] < JS)));\nbh.setGroup(bh.blocks(c => c[2] < J0), 'caseinlet');\nbh.setGroup(bh.blocks(c => c[2] > J0), 'caseoutlet');\nconst GRID = { E: [0, 1, 2], K: [1, 1, 2], C: [1, 0, 3], X: [2, 1, 2], Q: [2, 0, 3], R: [3, 1, 2], D: [3, 0, 3] }, KEYS = Object.keys(GRID);\nconst G = S.map((sec, j) => Object.fromEntries(KEYS.filter(k => sec[k]).map(k => [k, [bh.vertexAt([GRID[k][0], GRID[k][1], j]), bh.vertexAt([GRID[k][0], GRID[k][2], j])]])));\nS.forEach((sec, j) => {\n  const names = [], pts = [];\n  for (const k of KEYS) if (sec[k]) for (const i of [0, 1]) { names.push(G[j][k][i]); pts.push(sec[k][i]); }\n  bh.moveVertices(names, pts);\n});\n\n// ---------- 关联 ----------\nconst g = (j, k, i) => G[j][k][i], e = (a, b) => bh.edgeBetween(a, b);\nconst F = vs => 'F' + vs.map(v => +v.slice(1)).sort((a, b) => a - b).join('-');\nconst slab = (j, k1, i1, k2, i2) => F([g(j, k1, i1), g(j, k2, i2), g(j + 1, k2, i2), g(j + 1, k1, i1)]);\nconst quad = (j, q) => F(q.map(([k, i]) => g(j, k, i)));\nconst secFaces = (j, get = g) => [[['K', 1], ['C', 1], ['Q', 1], ['X', 1]], [['X', 1], ['Q', 1], ['D', 1], ['R', 1]], [['K', 0], ['K', 1], ['X', 1], ['X', 0]], [['X', 0], ['X', 1], ['R', 1], ['R', 0]],\n  [['C', 0], ['K', 0], ['X', 0], ['Q', 0]], [['Q', 0], ['X', 0], ['R', 0], ['D', 0]]].concat(G[j].E ? [[['E', 0], ['E', 1], ['K', 1], ['K', 0]]] : []).map(q => F(q.map(([k, i]) => get(j, k, i))));\nconst ARC = [['C', 0], ['Q', 0], ['D', 0], ['R', 0], ['R', 1], ['D', 1], ['Q', 1], ['C', 1]];   // 外圆弧上的一串顶点\nconst arcEdges = j => ARC.slice(1).map(([k, i], q) => e(g(j, ARC[q][0], ARC[q][1]), g(j, k, i)));\n// 线：进口一圈、y=0 截面和封头的轮廓、y=125 的接缝、出口带的两条边和尽头、棱线\nbh.associate(ARC.concat([['K', 1], ['K', 0]]).map(([k, i]) => g(0, k, i)).concat(arcEdges(0), [e(g(0, 'C', 1), g(0, 'K', 1)), e(g(0, 'K', 1), g(0, 'K', 0)), e(g(0, 'K', 0), g(0, 'C', 0))]), rimIn, false);\nconst outline = (j, lip, arc, strip) => {\n  for (const i of [0, 1]) bh.associate([g(j, 'K', i), e(g(j, 'E', i), g(j, 'K', i)), e(g(j, 'K', i), g(j, 'C', i))], lip[SG[i]], false);\n  bh.associate(ARC.slice(1, -1).map(([k, i]) => g(j, k, i)).concat(arcEdges(j)), arc, false);\n  bh.associate(e(g(j, 'E', 0), g(j, 'E', 1)), strip, false);\n};\noutline(J0, cutLip, cutArc, cutStrip);\noutline(n, capLip, capArc, capEnd);\nbh.associate(ARC.slice(1, -1).map(([k, i]) => g(JM, k, i)).concat(arcEdges(JM)), seamIn, false);\nbh.associate(e(g(JS, 'E', 0), g(JS, 'E', 1)), endIn, false);\nfor (const i of [0, 1]) {\n  const s = SG[i], ein = [], esp = [], rin = [], rsp = [];\n  for (let j = JS; j < n; j++) (j < J0 ? ein : esp).push(e(g(j, 'E', i), g(j + 1, 'E', i)));\n  for (let j = JM; j < n; j++) (j < J0 ? rin : rsp).push(e(g(j, 'C', i), g(j + 1, 'C', i)));\n  bh.associate(ein, edgeIn[s], false); bh.associate(esp, edgeSp[s], false);\n  bh.associate(rin, ridgeLow[s], false); bh.associate(rsp, ridgeSp[s], false);\n}\n// 面：进口管 y>125 的壁面和整个隔舌 / 喉部一侧贴合并面，y<125 的外壁贴另一个合并面；螺旋段分外壁、上下喉部；\n// 出口带、进口圆面、封头各贴各的\nconst fIn = [quad(JS, [['E', 0], ['E', 1], ['K', 1], ['K', 0]])], fLow = [], fOut = [], fTh = { '-1': [], 1: [] }, fStripIn = [], fStripSp = [];\nfor (let j = 0; j < n; j++) {\n  const outer = ARC.slice(1).map(([k, i], q) => slab(j, ARC[q][0], ARC[q][1], k, i));\n  const th = i => [slab(j, 'K', i, 'C', i)].concat(j >= JS ? [slab(j, 'E', i, 'K', i)] : []);\n  if (j < J0) { (j < JM ? fIn : fLow).push(...outer); fIn.push(...th(0), ...th(1), ...(j < JS ? [slab(j, 'K', 0, 'K', 1)] : [])); }\n  else { fOut.push(...outer); fTh[-1].push(...th(0)); fTh[1].push(...th(1)); }\n  if (j >= JS) (j < J0 ? fStripIn : fStripSp).push(slab(j, 'E', 0, 'E', 1));\n}\nbh.associate(fIn, wallIn, false);\nbh.associate(fLow, outerLow, false);\nbh.associate(fOut, outerSp, false);\nfor (const s of SG) bh.associate(fTh[s], throatSp[s], false);\nbh.associate(fStripIn, stripIn, false);\nbh.associate(fStripSp, stripSp, false);\nbh.associate(secFaces(0), portIn, false);\nbh.associate(secFaces(n), capSp, false);\n\n// ---------- 两次 O 型切分：进口圆面、出口带、封头不包边 ----------\nconst nbr = () => {\n  const m = {};\n  for (const x of bh.edges()) { const [a, b] = x.slice(1).split('-').map(t => 'N' + t); (m[a] = m[a] || new Set()).add(b); (m[b] = m[b] || new Set()).add(a); }\n  return m;\n};\n// 切一次，返回\"顶点 → 它的内圈顶点\"\nconst split = (blocks, keep, nl) => {\n  const before = nbr();\n  bh.ogrid(blocks, keep, 0.7, nl);\n  const after = nbr();\n  return v => [...after[v]].find(x => !before[v].has(x));\n};\nconst core = bh.blocks();                                                              // 切分后这些块留在芯部，第二次还是切它们\nconst in1 = split(core, secFaces(0).concat(fStripIn, fStripSp, secFaces(n)), NL);\nconst g1 = (j, k, i) => k === 'X' ? g(j, k, i) : in1(g(j, k, i));\nconst stripCore = [];\nfor (let j = JS; j < n; j++) stripCore.push(F([g1(j, 'E', 0), g1(j, 'E', 1), g1(j + 1, 'E', 1), g1(j + 1, 'E', 0)]));\nconst in2 = split(core, secFaces(0, g1).concat(stripCore, secFaces(n, g1)), NB);\nconst g2 = (j, k, i) => k === 'X' ? g(j, k, i) : in2(g1(j, k, i));\nconst RING = [g1, g2];\n// 两圈内圈顶点按截面重新摆，第 1 圈离壁面 t（贴壁层），第 2 圈离壁面 t+tb。外圆弧上的往圆心走；出口带上的留在出口带上；\n// 圆唇最外点沿径向走；棱线上的沿两侧壁面的角平分线走，夹角钝的走满（t/sin），夹角尖的只走一小段，两圈都在尖角里收窄\nconst thick = { min: Infinity, max: 0, ridge: Infinity, full: 0, buf: [Infinity, 0] };\nS.forEach((sec, j) => {\n  const dKQ = Math.min(V.dist(sec.K[0], sec.Q[0]), V.dist(sec.K[1], sec.Q[1])), gap = 0.3 * dKQ;     // 圆唇到外圆弧之间要留出芯部\n  const t = Math.min(TBL, gap), tk = Math.min(TBL, 0.25 * sec.rho, gap), tb = Math.max(0.3 * t, Math.min(TB, 0.42 * dKQ - t));\n  const c3 = sec.to3(sec.a0, 0), names = [], pts = [], P = {};\n  const put = (k, i, p) => { p.forEach((q, r) => { names.push(RING[r](j, k, i)); pts.push(q); }); P[k + i] = p[1]; };\n  for (const i of [0, 1]) {\n    // 棱线上的内圈顶点：沿两侧壁面方向的角平分线走。壁面方向取\"到壁面上离棱线 Lmax 远处的弦\"，和辐条的长度同一个尺度\n    //（两侧壁面在棱线附近都是弯的，取太近的切向会让辐条贴到其中一侧壁面上）\n    const C3 = sec.C[i], [w1, w2] = sec.walls(SG[i]), dq = V.dist(C3, sec.Q[i]), dk = V.dist(C3, sec.K[i]), Lmax = LF[0] * Math.min(dq, dk);\n    const t1 = V.norm(V.sub(bh.closestOn(w1, V.add(C3, V.mul(V.norm(V.sub(sec.Q[i], C3)), Lmax))).p, C3));\n    const t2 = V.norm(V.sub(bh.closestOn(w2, V.add(C3, V.mul(V.norm(V.sub(sec.K[i], C3)), Lmax))).p, C3));\n    const sum = V.add(t1, t2), half = Math.acos(Math.max(-1, Math.min(1, V.dot(t1, t2)))) / 2 / RAD;\n    let dir = V.len(sum) > 0.6 ? V.norm(sum) : V.norm(V.sub(c3, C3));\n    const L = [Math.min(t / Math.sin(half * RAD), Lmax), Math.min((t + tb) / Math.sin(half * RAD), LF[1] * Math.min(dq, dk))];\n    L[1] = Math.max(L[1], 1.3 * L[0]);\n    const iC = () => L.map(l => V.add(C3, V.mul(dir, l)));\n    // 进口管 y=125~330 的截面上，棱线两侧的壁面在同一个合并面里：把辐条往喉部一侧偏一点，\n    // 直到离内圈顶点最近的壁面点明确落在喉部一侧，绕圆唇到棱线的那段内圈边才能跟着喉部壁面走\n    if (j >= JR && j <= JM) for (let a = 0.15; a < 0.8; a += 0.15) {\n      if (iC().every(p => { const q = V.sub(bh.closestOn(w2, p).p, C3); return V.dot(q, t2) > V.dot(q, t1) + 0.3 * V.len(q); })) break;\n      dir = V.norm(V.lerp(V.norm(sum), t2, a));\n    }\n    thick.ridge = Math.min(thick.ridge, L[0] * Math.sin(half * RAD));\n    // 夹角尖的地方，相邻的 Q、K 处也要薄一些：内圈顶点必须留在辐条（延长线）靠各自壁面的一侧，\n    // 否则在棱线处翻折。hit = 从壁面顶点沿它的内法向走多远会碰到辐条延长线\n    const c2 = sec.to2(C3), i2 = sec.to2(iC()[0]), d2 = [i2[0] - c2[0], i2[1] - c2[1]], x2 = (p, q) => p[0] * q[1] - p[1] * q[0];\n    const hit = (w, n) => { const den = x2(n, d2), sv = x2([c2[0] - w[0], c2[1] - w[1]], d2) / den, u = x2([c2[0] - w[0], c2[1] - w[1]], n) / den; return Math.abs(den) > 1e-9 && sv > 0 && u > 0 ? sv : Infinity; };\n    const two = (d, h) => { const a = Math.min(d[0], 0.6 * h); return [a, Math.max(1.3 * a, Math.min(d[1], 0.85 * h))]; };\n    for (const k of ['R', 'D']) put(k, i, [t, t + tb].map(d => V.add(sec[k][i], V.mul(V.norm(V.sub(c3, sec[k][i])), d))));\n    const q2 = sec.to2(sec.Q[i]), nq = V.norm(V.sub(c3, sec.Q[i])), nq3 = sec.to2(V.add(sec.Q[i], nq)), K = sec.to2(sec.K[i]);\n    put('Q', i, two([t, t + tb], hit(q2, [nq3[0] - q2[0], nq3[1] - q2[1]])).map(d => V.add(sec.Q[i], V.mul(nq, d))));\n    const dK = sec.E ? [tk, tk + Math.min(tb, 0.25 * sec.rho)] : [t, t + tb];\n    put('K', i, two(dK, hit(K, [1, 0])).map(d => sec.to3(K[0] + d, K[1])));\n    // 第 2 圈在棱线上的顶点：螺旋段里从第 1 圈的顶点出发，朝第 1 圈外圆弧一侧的边和喉部壁面方向的平分线走（棱线两侧壁面弯得不一样、两侧贴壁层厚度也不一样，\n    // 第 1 圈的折角不再对着壁面夹角的平分线，直接沿原来的辐条延长会让过渡层的一侧压扁）\n    const pC = iC();\n    if (j > J0) {\n      const at = k => pts[names.indexOf(g1(j, k, i))];\n      const b = V.add(V.norm(V.sub(at('Q'), pC[0])), t2);\n      if (V.len(b) > 0.3) pC[1] = V.add(pC[0], V.mul(V.norm(b), L[1] - L[0]));\n    }\n    put('C', i, pC);\n    if (sec.E) put('E', i, [TBL, TBL + Math.min(TBE, tb)].map(d => j === JS ? cyl(R0, A_END - d / R0 / RAD, SG[i] * (H - d)) : [sec.E[i][0], sec.E[i][1], SG[i] * (H - d)]));\n  }\n  // 内部顶点 X 跟着第 2 圈摆：从 K 往 R 方向走 0.4（不超过 K-Q 距离的 1.2 倍），高度走 0.3\n  for (const i of [0, 1]) { names.push(g(j, 'X', i)); const k2 = sec.to2(P['K' + i]), r2 = sec.to2(P['R' + i]); pts.push(sec.to3(k2[0] + Math.min(0.4 * (r2[0] - k2[0]), 1.2 * V.dist(P['K' + i], P['Q' + i])), k2[1] + 0.3 * (r2[1] - k2[1]))); }\n  thick.min = Math.min(thick.min, t); thick.max = Math.max(thick.max, t); if (t > TBL - 1e-9) thick.full++;\n  thick.buf = [Math.min(thick.buf[0], tb), Math.max(thick.buf[1], tb)];\n  bh.moveVertices(names, pts, true);\n});\n// 内圈的边也关联到壁面上：边的两端不在面上时，边沿着面走并保持两端各自的偏移量，于是内圈和壁面平行。\n// 第 1 圈（贴壁层的内圈）整圈都这样处理，贴壁层才等厚；\n// 第 2 圈只处理绕圆唇的两段、棱线两侧的两段、沿流向的各段（否则直线会切进圆唇、在棱线处翻折），\n// 外圆弧上其余各段保持直线（芯部的块在 D 处要留一个明显的角）\nRING.forEach((get, r) => {\n  const ie = (j, k1, i1, k2, i2, jj) => e(get(j, k1, i1), get(jj == null ? j : jj, k2, i2));\n  const outerOf = j => (j < JM ? wallIn : j < J0 ? outerLow : outerSp), tgt = {};\n  const add = (x, ed) => { (tgt[x] = tgt[x] || []).push(ed); };\n  for (let j = 0; j < n; j++) {                                                      // 封头另外处理\n    const oSec = j === 0 ? rimIn : j < JM ? wallIn : j < J0 ? outerLow : outerSp;\n    // 进口管 y=125~330 这几个截面上，棱线两侧的壁面在同一个合并面里，棱线内侧的点分不清该跟哪一侧，外圆弧一侧和沿流向碰到棱线内圈顶点的边保持直线（喉部一侧靠上面把辐条偏向喉部来区分）\n    const mixed = j >= JR && j < JM;\n    ARC.slice(1).forEach(([k, i], q) => { const atC = k === 'C' || ARC[q][0] === 'C'; if (atC ? !mixed : r === 0) add(oSec, ie(j, ARC[q][0], ARC[q][1], k, i)); });\n    for (const i of [0, 1]) {\n      const th = j === 0 ? rimIn : j < J0 ? wallIn : throatSp[SG[i]];\n      add(th, ie(j, 'K', i, 'C', i));\n      if (G[j].E && j > JS) add(th, ie(j, 'E', i, 'K', i));          // 出口带尽头那个截面上圆唇还没长出来，保持直线\n    }\n    if (!G[j].E) add(j === 0 ? rimIn : wallIn, ie(j, 'K', 0, 'K', 1));\n    // 沿流向\n    for (const i of [0, 1]) {\n      for (const k of ['C', 'Q', 'D', 'R']) if (!(k === 'C' && j >= JR - 1 && j < JM)) add(outerOf(j), ie(j, k, i, k, i, j + 1));\n      add(j < J0 ? wallIn : throatSp[SG[i]], ie(j, 'K', i, 'K', i, j + 1));\n    }\n  }\n  for (const x in tgt) bh.associate(tgt[x], x, false);\n  // 封头不包边，它上面绕圆唇的内圈边是平面上的直线，会切进圆唇的轮廓：关联到圆唇的轮廓线上（同样保持两端的偏移量）；\n  // 第 1 圈在外圆弧上的各段同样关联到封头的外圆弧上。两端的顶点仍然算封头面上的，进口圆面上的同理\n  for (const i of [0, 1]) bh.associate([ie(n, 'E', i, 'K', i), ie(n, 'K', i, 'C', i)], capLip[SG[i]], false);\n  if (r === 0) bh.associate(ARC.slice(1).map(([k, i], q) => ie(n, ARC[q][0], ARC[q][1], k, i)), capArc, false);\n  const ends = { [portIn]: [], [capSp]: [] }, loose = [];\n  for (const k of ['E', 'K', 'C', 'Q', 'D', 'R']) for (const i of [0, 1]) { if (k !== 'E') ends[portIn].push(get(0, k, i)); ends[capSp].push(get(n, k, i)); }\n  for (const x in ends) bh.associate(ends[x], x, false);\n  // 其余截面上的内圈顶点本身不在这些面上，去掉它们被顺带加上的关联\n  for (let j = 1; j < n; j++) for (const k of ['K', 'C', 'Q', 'D', 'R']) for (const i of [0, 1]) loose.push(get(j, k, i));\n  bh.unassociate(loose);\n});\n\n// ---------- 离散 ----------\nbh.setSize(SIZE);\n// 圆唇是 R≈9.5 的圆角，按 SIZE 只会分到 1 ~ 3 段。上半圈连同喉部壁面（K-C）加密到 6 段；\n// 下半圈（E-K）保持 1 段：它和出口带尽头的隔舌板是同一排单元，那里隔舌板与出口带只夹 22°，一加密就出现质量接近 0 的单元\nfor (const i of [0, 1]) bh.setN(e(g(J0, 'K', i), g(J0, 'C', i)), 6);\nconst v0 = g(0, 'D', 1);\nconst v1 = in1(v0), v2 = in2(v1);\nbh.setN(e(v0, v1), NL);\nbh.setLaw(e(v0, v1), { type: 'geo', r: RATIO }, { parallel: true, from: v0 });\nbh.setN(e(v1, v2), NB);\nbh.setLaw(e(v1, v2), { type: 'geo', r: RB }, { parallel: true, from: v1 });\n\nconst m = bh.mesh();\nconst dev = bh.surfaceDeviation();\nbh.print('块 ' + bh.counts().blocks + '，六面体 ' + m.hexa + '，节点 ' + m.nodes + '，最小质量 ' + m.qmin.toFixed(3) + '，平均 ' + m.qavg.toFixed(3) + '，负体积 ' + m.negative);\nbh.print('边界节点到关联几何面的最大距离 ' + dev.max.toExponential(2) + ' mm（' + dev.nodes + ' 个节点）');\n{\n  const h = x => (x * H1 / TBL).toFixed(2);\n  bh.print('贴壁层 ' + NL + ' 层，增长率 ' + RATIO + '：外圆弧上总厚 ' + thick.min.toFixed(1) + ' ~ ' + thick.max.toFixed(1) + ' mm（' + thick.full + ' / ' + S.length + ' 个截面是满厚），第一层 ' + h(thick.min) + ' ~ ' + h(thick.max) + ' mm；棱线尖角里最薄 ' + thick.ridge.toFixed(1) + ' mm，第一层 ' + h(thick.ridge) + ' mm');\n  bh.print('过渡层 ' + NB + ' 层，增长率 ' + RB + '：顶点处厚 ' + thick.buf[0].toFixed(1) + ' ~ ' + thick.buf[1].toFixed(1) + ' mm');\n}\nbh.exportBDF('case.bdf');\nbh.assert(m.negative === 0, '没有负体积单元');\nbh.assert(m.qmin > 0.05, '最小质量 > 0.05');\nbh.assert(dev.max < 0.05, '边界节点在几何面上（偏差 < 0.05 mm）');\n", "08_弯肘流道_draft_少块细网格.js": "// draft.STEP，照 ICEM 的分法：沿流向只在少数几条截面特征线处切开，网格取细。\n// 和 06 的区别：\n//   · 截面只取相距足够远的截面特征线（入口处两圈相距 8~10 mm 的特征线不要），直段中间不再加截面；\n//   · 两条保留的截面线之间的壁面合并成一个几何面，里面的线（沿流向的、被跳过的截面线）随之消失；\n//   · 沿流向的块边关联到这个几何面，每条边自己按弧长均匀布点；\n//   · 尺寸按 ICEM 那套网格估计：大口一圈约 110 格、沿流向约 200 格，壁面单元约 16 mm。\n// 和 ICEM 不同的一处：ICEM 整个弯肘是一个块；这里关联到曲面的块边是\"两端连线投到曲面上\"，转角大了会塌，\n// 所以一段两端截面的夹角超过 MAXTURN 时，在中间加垂直于流向的截面（弯肘 75° 分成 4 个块）。\n// 截面 4 个角点：圆截面放在 45° 处；压扁的截面（弯肘之后的扩散段）照 ICEM 的分块，靠弯肘内侧（上面）的两个角点往中间收，\n// 两点间距是下面两个角点的 TOP 倍，落在截面顶部的弧上；弯肘里加的截面在两端之间线性过渡。\n// 参数：SIZE 网格尺寸；MINGAP 截面线离上一条保留的截面线不到这个距离就跳过；LAYERS / GROW 贴壁层数和等比；\n//       TOP 压扁截面上面两个角点的间距比（1 = 和下面一样）；FLAT 宽高比超过它才算压扁\nbh.reset();\nawait bh.importStep('draft.STEP', { deflection: 0.0001 });\nconst SIZE = 16, MINGAP = 100, MAXTURN = 20, LAYERS = 10, GROW = 1.2, OGRID = 0.6, TOP = 0.5, FLAT = 1.1;\nconst q = Math.SQRT1_2, U = [1, 0, 0];\nconst mid = (a, b) => V.lerp(a, b, 0.5);\n\n// ---------- 几何：从小圆口一圈一圈往下游数，壁面分成环带，环带之间是截面特征线 ----------\nconst planes = bh.surfaces({ type: 'plane' }).map(s => bh.surfaceInfo(s));\nconst capA = planes.find(i => i.center[2] > -130).name;                              // 小圆口\nconst capB = planes.reduce((a, b) => (a.center[1] < b.center[1] ? a : b)).name;      // 大圆口\nconst done = new Set([capA]), loops = [bh.surfaceInfo(capA).curves], bands = [], seams = [];\nfor (;;) {\n  const front = loops[loops.length - 1];\n  const band = [...new Set(front.flatMap(c => bh.curveInfo(c).surfaces))].filter(s => !done.has(s));\n  if (band.includes(capB)) break;\n  if (!band.length) throw new Error('环带没有走到大圆口');\n  band.forEach(s => done.add(s));\n  const cnt = {};\n  for (const s of band) for (const c of bh.surfaceInfo(s).curves) cnt[c] = (cnt[c] || 0) + 1;\n  bands.push(band);\n  seams.push(Object.keys(cnt).filter(c => cnt[c] === 2));                           // 环带内部的线：沿流向\n  loops.push(Object.keys(cnt).filter(c => cnt[c] === 1 && !front.includes(c)));     // 环带下游一圈\n}\nbh.assert(done.size === bh.surfaces().length - 1, '全部壁面都分进了环带（' + bands.length + ' 个环带，' + bands.map(b => b.length).join('+') + ' 个面）');\n\n// 保留哪些截面线：两端必留，中间的离上一条保留的太近就跳过\nconst center = l => V.mean(l.map(c => bh.curveInfo(c).center)), last = loops.length - 1, keep = [0];\nfor (let i = 1; i < last; i++) if (V.dist(center(loops[i]), center(loops[keep[keep.length - 1]])) >= MINGAP && V.dist(center(loops[i]), center(loops[last])) >= MINGAP) keep.push(i);\nkeep.push(last);\n// 对称面 x=0 上的沿流向线（弯肘内、外侧轮廓）在合并之前先取样：转角大的段靠它们定中间截面的中心和朝向\nconst sample = (c, from) => {\n  const M = 400, flip = V.dist(bh.curvePoint(c, 0), from) > V.dist(bh.curvePoint(c, 1), from);\n  const P = Array.from({ length: M + 1 }, (_, k) => bh.curvePoint(c, flip ? 1 - k / M : k / M));\n  return P.map((p, k) => ({ p, t: V.norm(V.sub(P[Math.min(M, k + 1)], P[Math.max(0, k - 1)])) }));\n};\nconst inPlane = c => [0, 0.25, 0.5, 0.75, 1].every(s => Math.abs(bh.curvePoint(c, s)[0]) < 1e-3);\nconst profiles = keep.slice(0, -1).map((k, j) => (keep[j + 1] === k + 1 ? seams[k].filter(inPlane).map(c => sample(c, center(loops[k]))) : []));\nconst nCurves = bh.curves().length;\nconst wall = keep.slice(0, -1).map((k, j) => { const f = bands.slice(k, keep[j + 1]).flat(); return f.length > 1 ? bh.joinSurfaces(f) : f[0]; });\nconst loopC = keep.map(k => (loops[k].length > 1 ? bh.joinCurves(loops[k]) : loops[k][0]));\nbh.print('截面特征线 ' + loops.length + ' 圈，保留 ' + keep.length + ' 圈（第 ' + keep.map(k => k + 1).join('、') + ' 圈）；壁面 ' + bands.flat().length + ' 个面合并成 ' + wall.length + ' 段；几何线 ' + nCurves + ' → ' + bh.curves().length);\n\n// ---------- 截面：中心 c、截面内指向弯肘内侧的方向 w、半宽 W（x 方向）、半高 h（w 方向） ----------\n// 截面按跑道形看待（圆是 W=h 的特例），4 个角点放在两端半圆的 45° 处\nconst corner = (W, h) => (W >= h ? { a: W - h + h * q, b: h * q } : { a: W * q, b: h - W + W * q });\nconst LP = loopC.map(c => Array.from({ length: 720 }, (_, k) => bh.curvePoint(c, k / 720)));\nconst c0 = LP.map(P => V.mean(P)), nw = loopC.length - 1;\nconst loopSec = LP.map((P, i) => {\n  const flow = i < nw ? V.sub(c0[i + 1], c0[i]) : V.sub(c0[i], c0[i - 1]);\n  let nr = [0, 0, 0];\n  P.forEach((p, k) => { nr = V.add(nr, V.cross(V.sub(p, c0[i]), V.sub(P[(k + 1) % P.length], c0[i]))); });\n  if (V.dot(nr, flow) < 0) nr = V.mul(nr, -1);\n  const w = V.norm(V.cross(V.norm(nr), U)), ws = P.map(p => V.dot(V.sub(p, c0[i]), w));\n  const lo = Math.min(...ws), hi = Math.max(...ws), W = Math.max(...P.map(p => Math.abs(p[0]))), h = (hi - lo) / 2;\n  const c = V.add([0, c0[i][1], c0[i][2]], V.mul(w, (hi + lo) / 2));\n  return Object.assign({ c, w, h, nr: V.norm(nr), on: loopC[i], top: W > FLAT * h ? TOP : 1 }, corner(W, h));\n});\n// 转角大的段：内侧轮廓每个点配一个外侧点，使连线垂直于两处切向的平分方向，按中心线弧长等分取截面\nconst S = [], segWall = [];\nfor (let i = 0; i < nw; i++) {\n  const A = loopSec[i], B = loopSec[i + 1], extra = [];\n  const turn = Math.acos(Math.min(1, V.dot(A.nr, B.nr))) * 180 / Math.PI, m = Math.ceil(turn / MAXTURN - 1e-9);\n  if (m > 1) {\n    if (profiles[i].length !== 2) throw new Error('第 ' + (i + 1) + ' 段转了 ' + turn.toFixed(0) + '°，但没有内外两条对称面上的轮廓线可用来加截面');\n    const side = P => V.dot(V.sub(P[0].p, A.c), A.w), [inner, outer] = side(profiles[i][0]) > side(profiles[i][1]) ? profiles[i] : [profiles[i][1], profiles[i][0]];\n    const pairs = [];\n    for (let k = 0, j = 0; k < inner.length; k++) {\n      if (k === inner.length - 1) j = outer.length - 1;\n      else if (k > 0) while (j < outer.length - 1 && V.dot(V.sub(outer[j].p, inner[k].p), V.add(inner[k].t, outer[j].t)) < 0) j++;\n      pairs.push({ pi: inner[k].p, po: outer[j].p, c: mid(inner[k].p, outer[j].p) });\n    }\n    const arc = [0];\n    for (let k = 1; k < pairs.length; k++) arc.push(arc[k - 1] + V.dist(pairs[k - 1].c, pairs[k].c));\n    for (let k = 1; k < m; k++) {\n      const e = pairs[arc.findIndex(x => x >= k / m * arc[arc.length - 1])], w = V.norm(V.sub(e.pi, e.po)), h = V.dist(e.pi, e.po) / 2;\n      const W = Math.abs(bh.closestOn(wall[i], V.add(e.c, V.mul(U, 3 * h))).p[0]);                   // 半宽在壁面上量\n      extra.push(Object.assign({ c: e.c, w, h, on: wall[i], top: A.top + (B.top - A.top) * k / m }, corner(W, h)));\n    }\n    bh.print('第 ' + (i + 1) + ' 段两端截面夹角 ' + turn.toFixed(0) + '°，中间加 ' + (m - 1) + ' 个截面');\n  }\n  for (const s of [A].concat(extra)) { S.push(s); segWall.push(wall[i]); }\n}\nS.push(loopSec[nw]);\nconst n = S.length - 1;\n\n// ---------- 一串块：先建一个长条块，按截面数切开，再把每一圈 4 个顶点搬到截面特征线上 ----------\nconst sgn = [[-1, -1], [1, -1], [1, 1], [-1, 1]];\nbh.block([-1, -1, 0], [1, 1, n]);\nfor (let i = 1; i < n; i++) bh.splitAt(bh.edgeAt([-1, -1, i]), [-1, -1, i]);\nconst ring = S.map((s, i) => sgn.map(([sx, sy]) => bh.vertexAt([sx, sy, i])));\nS.forEach((s, i) => sgn.forEach(([sx, sy], k) => {\n  // 上面两个角点：水平位置收到 top 倍，高度相应从 45° 处抬到截面顶，再落到最近的特征线 / 壁面上\n  const up = sy > 0 && s.top < 1, a = up ? s.a * s.top : s.a, b = up ? s.b + (s.h - s.b) * (1 - s.top) / (1 - TOP) : s.b;\n  bh.moveVertex(ring[i][k], bh.closestOn(s.on, V.add(s.c, V.add(V.mul(U, sx * a), V.mul(s.w, sy * b)))).p);\n}));\n\n// ---------- 关联：截面特征线上的一圈贴特征线，块的侧面（连同沿流向的边）贴这一段的壁面，端面贴端口平面 ----------\nconst ringEdges = r => r.map((v, k) => bh.edgeBetween(v, r[(k + 1) % 4]));\nS.forEach((s, i) => { if (s.on[0] === 'C') bh.associate(ring[i].concat(ringEdges(ring[i])), s.on, true); });\nconst quad = vs => bh.faceAt(V.mean(vs.map(v => bh.pos(v))));\nfor (let i = 0; i < n; i++) {\n  bh.associate([0, 1, 2, 3].map(k => quad([ring[i][k], ring[i][(k + 1) % 4], ring[i + 1][(k + 1) % 4], ring[i + 1][k]])), segWall[i], true);\n}\nconst endA = quad(ring[0]), endB = quad(ring[n]);\nbh.associate(endA, capA, false);\nbh.associate(endB, capB, false);\n\n// ---------- O 型切分（两个端口不包边），贴壁等比加密 ----------\nbh.setSize(SIZE);\nconst v0 = ring[0][0], edgesAt = v => bh.edges().filter(e => e.slice(1).split('-').includes(v.slice(1)));\nconst before = edgesAt(v0);\nbh.ogrid(bh.blocks(), [endA, endB], OGRID, LAYERS);\nconst radial = edgesAt(v0).find(e => !before.includes(e));                              // 壁面顶点到内圈顶点的那条边\nbh.setLaw(radial, { type: 'geo', r: GROW }, { parallel: true, from: v0 });\n\nconst m = bh.mesh();\nconst dev = bh.surfaceDeviation();\nbh.print('块 ' + bh.counts().blocks + '，六面体 ' + m.hexa + '，节点 ' + m.nodes + '，最小质量 ' + m.qmin.toFixed(3) + '，平均 ' + m.qavg.toFixed(3) + '，负体积 ' + m.negative);\nbh.print('边界节点到所在壁面段几何面的最大距离 ' + dev.max.toExponential(2) + ' mm（' + dev.nodes + ' 个节点）');\nbh.exportBDF('draft_icem_style.bdf');\nbh.assert(m.negative === 0, '没有负体积单元');\n// 截面特征线上的节点放在 B-Rep 的边上，draft.STEP 里边和相邻面本身有约 4.5e-4 mm 的缝，偏差就是这个量\nbh.assert(dev.max < 2e-3, '边界节点在所在壁面段的原始几何面上（偏差 < 2e-3 mm，即模型自身边与面的缝）');\n"};
 
 </script>
 <script>
@@ -3996,7 +4322,8 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     $('log').prepend(d);
     const st = $('status');
     st.className = err ? 'err' : '';
-    st.textContent = (err ? '错误：' : '') + msg + '    ｜ ' + counts();
+    st.textContent = (err ? '错误：' : '') + msg;
+    $('stCounts').textContent = counts();
   }
   function counts() {
     const g = model.geom, st = model.st;
@@ -4031,7 +4358,27 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     camera.quaternion.copy(cam.q);
     camera.position.copy(cam.target).add(new THREE.Vector3(0, 0, 1).applyQuaternion(cam.q).multiplyScalar(cam.R * 40));
     camera.updateProjectionMatrix(); camera.updateMatrixWorld(true);
+    drawTriad();
     redraw();
+  }
+  // orientation of the model axes, drawn in the corner of the view
+  function drawTriad() {
+    const cv = $('triad'), dpr = window.devicePixelRatio || 1, S = 96;
+    if (cv.width !== S * dpr) { cv.width = S * dpr; cv.height = S * dpr; }
+    const g = cv.getContext('2d'), ax = camAxes(), c = S / 2, L = 30;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, S, S);
+    g.beginPath(); g.arc(c, c, 44, 0, 2 * Math.PI); g.fillStyle = 'rgba(255,255,255,.38)'; g.fill();
+    g.strokeStyle = 'rgba(120,135,160,.55)'; g.lineWidth = 1; g.stroke();
+    const A = [['X', '#d9480f'], ['Y', '#2b8a3e'], ['Z', '#2f6fd0']].map(([n, col], i) => ({ n, col, x: ax.right.getComponent(i), y: ax.up.getComponent(i), z: -ax.fwd.getComponent(i) }));
+    g.font = 'bold 12px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineCap = 'round';
+    for (const a of A.sort((p, q) => p.z - q.z)) {
+      g.globalAlpha = a.z < -0.2 ? 0.55 : 1;
+      g.beginPath(); g.moveTo(c, c); g.lineTo(c + a.x * L, c - a.y * L); g.strokeStyle = a.col; g.lineWidth = 2.6; g.stroke();
+      g.fillStyle = a.col; g.fillText(a.n, c + a.x * (L + 9), c - a.y * (L + 9));
+    }
+    g.globalAlpha = 1;
+    g.beginPath(); g.arc(c, c, 3, 0, 2 * Math.PI); g.fillStyle = '#3b4a63'; g.fill();
   }
   function resize() {
     const r = $('view').getBoundingClientRect();
@@ -4392,7 +4739,31 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
       d.onclick = () => toggleSel({ type: 'tb', id: +id });
       bl.appendChild(d);
     }
+    refreshTree();
     rebuildHighlight();
+  }
+
+  // counts and groups of the model manager on the left
+  function refreshTree() {
+    const g = model.geom, st = model.st, D = model.derive(), set = (id, v) => { $(id).textContent = v; };
+    set('tnSolid', g.solids.length); set('tnSurf', g.surfaces.filter(s => !s.dead).length); set('tnCurve', g.curves.filter(c => !c.dead).length); set('tnPoint', g.points.length);
+    set('tnBlock', Object.keys(st.blocks).length); set('tnFace', D.faces.size); set('tnEdge', D.edges.size); set('tnVert', Object.keys(st.verts).length);
+    set('tnHex', model.mesh ? model.mesh.ne : 0); set('tnNode', model.mesh ? model.mesh.nn : 0);
+    const groups = new Map(), get = n => { if (!groups.has(n)) groups.set(n, { tb: [], tv: [], te: [], tf: [] }); return groups.get(n); };
+    for (const id in st.blocks) for (const n of model.blockGroups(+id)) get(n).tb.push(+id);
+    for (const n in st.grp || {}) { const q = st.grp[n], t = get(n); t.tv.push(...q.v); t.te.push(...q.e); t.tf.push(...q.f); }
+    set('tnGroup', groups.size);
+    const gl = $('groupList'); gl.textContent = '';
+    for (const n of [...groups.keys()].sort()) {
+      const t = groups.get(n), d = document.createElement('div');
+      d.innerHTML = '<span></span><span></span>';
+      d.firstChild.textContent = n;
+      d.lastChild.textContent = [['tb', '块'], ['tf', '面'], ['te', '边'], ['tv', '点']].filter(([k]) => t[k].length).map(([k, s]) => s + ' ' + t[k].length).join(' ');
+      d.title = '点击选中该组的实体';
+      d.onclick = () => { sel.length = 0; for (const k of ['tb', 'tf', 'te', 'tv']) for (const id of t[k]) sel.push({ type: k, id }); refreshSel(); };
+      gl.appendChild(d);
+    }
+    $('docName').textContent = model.sources.map(s => s.name).join('    ');
   }
 
   // distance of the boundary nodes to the geometry, measured once per mesh (a smoothed or regenerated mesh is a new object)
@@ -4886,8 +5257,75 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     } catch (e) { log('打开会话失败：' + e.message, true); }
   }
 
+  // ------------------------------------------------------------------ ribbon and task panel
+  // One ribbon per tab, in groups of [kind, id, label, icon]. Kind t opens the task <div data-task=id> of the tab in the
+  // floating panel, o runs OPS[id] directly, b only creates a button with that element id (bound in bind()).
+  const RIBBON = {
+    file: [['几何', [['b', 'btnImport', '导入几何', 'import'], ['o', 'opClearGeom', '清空几何', 'clear']]], ['会话', [['b', 'btnOpen', '打开会话', 'open'], ['b', 'btnSave', '保存会话', 'save']]],
+      ['帮助', [['t', 'start', '开始', 'start'], ['b', 'btnHelp', '操作说明', 'help']]]],
+    geom: [['导入', [['t', 'import', '导入', 'import']]], ['编辑', [['t', 'join', '合并面/线', 'join']]], ['显示', [['t', 'display', '显示', 'display']]]],
+    block: [['创建', [['t', 'create', '创建块', 'create'], ['t', 'extrude', '拉伸', 'extrude']]], ['切分', [['t', 'split', '切分', 'split'], ['t', 'ogrid', 'O型切分', 'ogrid']]],
+      ['编辑', [['t', 'delete', '删除', 'delete'], ['t', 'merge', '合并', 'merge'], ['t', 'copy', '复制/提取', 'copy']]], ['管理', [['t', 'group', '分组', 'group']]]],
+    twod: [['创建', [['t', 'v2d', '点/边/面', 'v2d']]], ['编辑', [['t', 'ogridf', '面O型切分', 'ogridf'], ['t', 'revolve', '旋转成块', 'revolve']]]],
+    vert: [['位置', [['t', 'coord', '坐标', 'coord'], ['t', 'drag', '拖动', 'drag'], ['t', 'align', '对齐/投影', 'align']]], ['变换', [['t', 'transform', '变换', 'transform']]]],
+    assoc: [['关联', [['t', 'manual', '手动关联', 'manual'], ['t', 'auto', '自动关联', 'auto']]]],
+    disc: [['离散', [['t', 'count', '段数', 'count'], ['t', 'law', '分布律', 'law']]]],
+    mesh: [['体网格', [['o', 'opMesh', '六面体', 'mesh'], ['o', 'opMeshClear', '清除', 'meshclear'], ['t', 'generate', '生成/光顺', 'smooth']]], ['检查', [['t', 'quality', '质量', 'quality'], ['t', 'clip', '剖切', 'clip']]]],
+    export: [['结构', [['t', 'bdf', 'BDF/VTK', 'bdf']]], ['流体', [['t', 'cfd', 'MSH/CGNS', 'cfd']]], ['会话', [['t', 'session', '会话', 'save']]]],
+    script: [['脚本', [['t', 'editor', '脚本', 'editor'], ['t', 'record', '操作录制', 'record']]]]
+  };
+  const ui = { tab: 'geom', task: {} };
+  function buildRibbon() {
+    const box = $('ribbon');
+    for (const tab in RIBBON) {
+      const rt = document.createElement('div');
+      rt.className = 'rtab'; rt.dataset.ribbon = tab; rt.hidden = true;
+      for (const [gname, items] of RIBBON[tab]) {
+        const g = document.createElement('div');
+        g.className = 'rgroup';
+        g.innerHTML = '<div class="ritems"></div><div class="rname"></div>';
+        g.lastChild.textContent = gname;
+        for (const [kind, id, text, icon] of items) {
+          const b = document.createElement('button');
+          b.className = 'rb';
+          b.innerHTML = '<svg><use href="#i-' + icon + '"/></svg><span></span>';
+          b.lastChild.textContent = text;
+          if (kind === 't') { b.dataset.task = id; b.onclick = () => setTask(id); }
+          else if (kind === 'o') b.onclick = () => OPS[id]();
+          else b.id = id;
+          g.firstChild.appendChild(b);
+        }
+        rt.appendChild(g);
+      }
+      box.appendChild(rt);
+    }
+  }
+  function setTab(tab) {
+    ui.tab = tab;
+    document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === tab));
+    document.querySelectorAll('[data-ribbon]').forEach(r => { r.hidden = r.dataset.ribbon !== tab; });
+    document.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== tab; });
+    $('dock').classList.toggle('wide', tab === 'script');
+    setTask(ui.task[tab] || document.querySelector('[data-panel=' + tab + '] [data-task]').dataset.task);
+  }
+  function setTask(id) {
+    ui.task[ui.tab] = id;
+    let title = '';
+    document.querySelectorAll('[data-panel=' + ui.tab + '] [data-task]').forEach(t => { t.hidden = t.dataset.task !== id; if (!t.hidden) title = t.dataset.title; });
+    document.querySelectorAll('[data-ribbon=' + ui.tab + '] [data-task]').forEach(b => b.classList.toggle('on', b.dataset.task === id));
+    $('taskTitle').textContent = title;
+    $('taskPanel').classList.remove('closed', 'min');
+  }
+
+  // the pane under the model manager: log, information on the selection, list of the selection
+  function setSide(name) {
+    document.querySelectorAll('[data-side]').forEach(b => b.classList.toggle('on', b.dataset.side === name));
+    document.querySelectorAll('[data-sidepane]').forEach(p => { p.hidden = p.dataset.sidepane !== name; });
+  }
+
   // ------------------------------------------------------------------ events
   function bind() {
+    buildRibbon();
     for (const id in OPS) { const el = $(id); if (el) el.addEventListener('click', OPS[id]); }
     $('btnImport').onclick = OPS.opImport; $('btnSave').onclick = saveSession; $('btnOpen').onclick = OPS.opOpen;
     $('btnUndo').onclick = () => { if (!playbackGuard() && model.undoStack.length) { api.undo(); refreshAll(); log('撤销'); } };
@@ -4896,12 +5334,13 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     $('btnHelpClose').onclick = () => { $('help').hidden = true; };
     $('btnClearSel').onclick = clearSel;
     document.querySelectorAll('[data-view]').forEach(b => { b.onclick = () => setView(b.dataset.view); });
-    document.querySelectorAll('#tabs button').forEach(b => {
-      b.onclick = () => {
-        document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
-        document.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== b.dataset.tab; });
-      };
-    });
+    document.querySelectorAll('#tabs button').forEach(b => { b.onclick = () => setTab(b.dataset.tab); });
+    setTab(ui.tab);
+    $('btnTaskClose').onclick = () => $('taskPanel').classList.add('closed');
+    $('btnTaskMin').onclick = () => $('taskPanel').classList.toggle('min');
+    $('btnTaskShow').onclick = () => { const c = $('taskPanel').classList; if (c.contains('closed') || c.contains('min')) c.remove('closed', 'min'); else c.add('closed'); };
+    $('btnFiltMin').onclick = () => $('filters').classList.toggle('min');
+    document.querySelectorAll('[data-side]').forEach(b => { b.onclick = () => setSide(b.dataset.side); });
     document.querySelectorAll('[data-show]').forEach(c => {
       c.onchange = () => { show[c.dataset.show] = c.checked; if (c.dataset.show === 'en') rebuildTopo(); applyShow(); };
     });
@@ -4990,7 +5429,7 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
         run('拖动顶点 N' + d.vid, () => { api.moveVertex('N' + d.vid, p, false); });
       } else if (!d.moved && d.btn === 0) {
         const it = pick(d.x0, d.y0);
-        if (it) toggleSel(it); else if (!e.ctrlKey) clearSel();
+        if (it) { toggleSel(it); if (sel.length) setSide('info'); } else if (!e.ctrlKey) clearSel();
       }
     });
     canvas.addEventListener('wheel', e => {
@@ -5019,7 +5458,7 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
   bind();
   setView('iso');
   resize(); refreshAll(); loop();
-  log('就绪：导入 STEP 或从“示例”里选一个模型开始');
+  log('就绪：导入 STEP，或在“文件”页的“开始”里选一个示例模型');
 
   window.BHApp = {
     model, sel, show, filt, hidden, view, cam, OPS, api, runScript, play, showStep, togglePlay, continueFromStep, importBytes, loadSession, setView, updateCamera, refreshAll, rebuildMesh, pick, toScreen, toggleSel, clearSel,

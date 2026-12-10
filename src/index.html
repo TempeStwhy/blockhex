@@ -6,238 +6,474 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
+<!-- icons: 32 x 32, drawn for BlockHex. s = outline, a = light fill, b = accent (orange), c = accent (blue), g = accent (green) -->
+<svg id="icons" width="0" height="0" aria-hidden="true">
+  <symbol id="i-logo" viewBox="0 0 32 32"><path class="c" d="M16 3 28 9.5v13L16 29 4 22.5v-13z"/><path fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round" d="M4 9.5 16 16l12-6.5M16 16v13M10 6.2l12 6.6v13M22 6.2 10 12.8v13"/></symbol>
+  <symbol id="i-import" viewBox="0 0 32 32"><path class="a s" d="M4 9h9l2 3h13v15H4z"/><path class="b" d="M14.5 3h3v8h3.5L16 17l-5-6h3.500z"/></symbol>
+  <symbol id="i-open" viewBox="0 0 32 32"><path class="a s" d="M3 8h9l2 3h12v4H9L5 26H3z"/><path class="c s" d="M9 15h21l-4 11H5z"/></symbol>
+  <symbol id="i-save" viewBox="0 0 32 32"><path class="c s" d="M5 5h18l4 4v18H5z"/><path class="w s" d="M10 5h11v8H10zM9 18h14v9H9z"/><path class="s" d="M17.500 7.500v3"/></symbol>
+  <symbol id="i-clear" viewBox="0 0 32 32"><path class="a s" d="M8 10h16l-1.500 18h-13z"/><path class="s" d="M5 10h22M12 10V6h8v4M13 14v10M16 14v10M19 14v10"/></symbol>
+  <symbol id="i-help" viewBox="0 0 32 32"><circle class="c s" cx="16" cy="16" r="12"/><path fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" d="M12 12.500a4 4 0 1 1 5.800 3.600c-1.300.7-1.800 1.500-1.800 3"/><circle fill="#fff" cx="16" cy="23" r="1.500"/></symbol>
+  <symbol id="i-start" viewBox="0 0 32 32"><path class="a s" d="M6 4h15l5 5v19H6z"/><path class="s" d="M21 4v5h5"/><path class="g" d="M13 13l8 5-8 5z"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 32 32"><path class="s2 tl" d="M11 8 5 14l6 6M5 14h13a8 8 0 0 1 0 16h-4" transform="translate(0 -3)"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 32 32"><path class="s2 tl" d="M21 8l6 6-6 6M27 14H14a8 8 0 0 0 0 16h4" transform="translate(0 -3)"/></symbol>
+  <symbol id="i-join" viewBox="0 0 32 32"><path class="a s" d="M3 9l10-4v18L3 27z"/><path class="c s" d="M29 9 19 5v18l10 4z"/><path class="b" d="M13 13h2.500v-3l4 5-4 5v-3H13z"/></symbol>
+  <symbol id="i-display" viewBox="0 0 32 32"><path class="a s" d="M2 16s5-9 14-9 14 9 14 9-5 9-14 9S2 16 2 16z"/><circle class="c s" cx="16" cy="16" r="5"/><circle fill="#fff" cx="14.500" cy="14.500" r="1.600"/></symbol>
+  <symbol id="i-create" viewBox="0 0 32 32"><path class="a s" d="M14 5l10 5-10 5L4 10z"/><path class="c s" d="M4 10l10 5v12L4 22z"/><path class="a2 s" d="M24 10v6l-10 11V15z"/><path class="b" d="M21.500 19h3v3.500H28v3h-3.500V29h-3v-3.500H18v-3h3.500z"/></symbol>
+  <symbol id="i-extrude" viewBox="0 0 32 32"><path class="c s" d="M4 20l10-4 10 4-10 4z"/><path class="a s" d="M4 20v5l10 4v-5zM24 20v5l-10 4v-5z"/><path class="s" stroke-dasharray="2 2" d="M4 8l10-4 10 4-10 4zM4 8v12M24 8v12"/><path class="b" d="M27 15h3l-4.500-7L21 15h3v6h3z" transform="translate(-9 -5)"/></symbol>
+  <symbol id="i-split" viewBox="0 0 32 32"><path class="a s" d="M16 4l12 6-12 6L4 10z"/><path class="c s" d="M4 10l12 6v12L4 22z"/><path class="a2 s" d="M28 10v12l-12 6V16z"/><path class="bs" d="M10 7l12 6v12M10 7 4.500 16"/><path class="bs" d="M10 7v0M22 13v12"/></symbol>
+  <symbol id="i-ogrid" viewBox="0 0 32 32"><rect class="a s" x="4" y="4" width="24" height="24"/><rect class="c s" x="11" y="11" width="10" height="10"/><path class="bs" d="M4 4l7 7M28 4l-7 7M4 28l7-7M28 28l-7-7"/></symbol>
+  <symbol id="i-delete" viewBox="0 0 32 32"><path class="a s" d="M14 4l10 5-10 5L4 9z"/><path class="c s" d="M4 9l10 5v12L4 21z"/><path class="a2 s" d="M24 9v12l-10 5V14z"/><path class="rs" d="M19 19l9 9M28 19l-9 9"/></symbol>
+  <symbol id="i-merge" viewBox="0 0 32 32"><path class="s" d="M5 8l11 8M5 24l11-8M16 16h7"/><circle class="a s" cx="5" cy="8" r="3"/><circle class="a s" cx="5" cy="24" r="3"/><circle class="b s" cx="25" cy="16" r="4.500"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 32 32"><path class="a s" d="M11 3l8 4-8 4-8-4zM3 7l8 4v9l-8-4zM19 7v9l-8 4v-9z"/><path class="c s" d="M21 12l8 4-8 4-8-4zM13 16l8 4v9l-8-4zM29 16v9l-8 4v-9z"/></symbol>
+  <symbol id="i-group" viewBox="0 0 32 32"><path class="a s" d="M16 4l12 6-12 6L4 10z"/><path class="c s" d="M4 16l12 6 12-6M4 22l12 6 12-6" fill="none"/><path class="bs" d="M4 16l12 6 12-6"/></symbol>
+  <symbol id="i-v2d" viewBox="0 0 32 32"><path class="a s" d="M6 22l6-14h14l-6 14z"/><circle class="b s" cx="6" cy="22" r="2.800"/><circle class="b s" cx="12" cy="8" r="2.800"/><circle class="b s" cx="26" cy="8" r="2.800"/><circle class="b s" cx="20" cy="22" r="2.800"/></symbol>
+  <symbol id="i-ogridf" viewBox="0 0 32 32"><path class="a s" d="M3 24l7-16h19l-7 16z"/><path class="c s" d="M11.500 19l3-6h8l-3 6z"/><path class="bs" d="M3 24l8.500-5M10 8l4.500 5M29 8l-6.500 5M22 24l-2.500-5"/></symbol>
+  <symbol id="i-revolve" viewBox="0 0 32 32"><path class="s" stroke-dasharray="3 2" d="M3 26h26"/><path class="a s" d="M8 20h9v-9H8z"/><path class="bs" d="M21 6a12 12 0 0 1 6 12"/><path class="b" d="M29.500 15.500 27 21l-4-4.500z"/><path class="c s" d="M8 11c3-4 6-4 9 0"/></symbol>
+  <symbol id="i-coord" viewBox="0 0 32 32"><path class="s2" d="M8 24V5M8 24h19M8 24l-5 5"/><path class="b" d="M8 2l3 5H5zM30 24l-5 3v-6z"/><circle class="c s" cx="19" cy="13" r="3.500"/><path class="s" stroke-dasharray="2 2" d="M19 13v11M19 13H8"/></symbol>
+  <symbol id="i-drag" viewBox="0 0 32 32"><path class="s2" d="M16 4v24M4 16h24"/><path class="b" d="M16 1l4 5h-8zM16 31l-4-5h8zM1 16l5-4v8zM31 16l-5 4v-8z"/><circle class="c s" cx="16" cy="16" r="4"/></symbol>
+  <symbol id="i-align" viewBox="0 0 32 32"><path class="s2" d="M4 26 28 6"/><circle class="a s" cx="6" cy="24.500" r="3"/><circle class="a s" cx="26" cy="7.500" r="3"/><circle class="b s" cx="16" cy="16" r="3.500"/><path class="s" stroke-dasharray="2 2" d="M22 24l-4.500-5.500"/><circle class="w s" cx="23" cy="25" r="2.500"/></symbol>
+  <symbol id="i-transform" viewBox="0 0 32 32"><path class="a s" stroke-dasharray="2 2" d="M3 13h11v11H3z"/><path class="c s" d="M17 6h11v11H17z"/><path class="bs" d="M9 28a13 13 0 0 0 13-6"/><path class="b" d="M24.500 19.500 23 26l-5.500-3z"/></symbol>
+  <symbol id="i-manual" viewBox="0 0 32 32"><path class="s3" d="M13 19a5 5 0 0 1 0-7l5-5a5 5 0 0 1 7 7l-2 2"/><path class="s3c" d="M19 13a5 5 0 0 1 0 7l-5 5a5 5 0 0 1-7-7l2-2"/></symbol>
+  <symbol id="i-auto" viewBox="0 0 32 32"><path class="s3" d="M11 17a5 5 0 0 1 0-7l4-4a5 5 0 0 1 7 7l-1.500 1.500"/><path class="s3c" d="M16 12a5 5 0 0 1 0 7l-4 4a5 5 0 0 1-7-7l1.500-1.500"/><path class="b" d="M25 15l-5 8h3.500L22 30l6-9h-3.500z"/></symbol>
+  <symbol id="i-count" viewBox="0 0 32 32"><path class="s2" d="M3 20h26"/><path class="s" d="M3 15v10M9.500 16v8M16 16v8M22.500 16v8M29 15v10"/><path class="c" d="M12 4h8v8h-8z"/><path fill="none" stroke="#fff" stroke-width="1.500" d="M14.500 10V6.200h3V10"/></symbol>
+  <symbol id="i-law" viewBox="0 0 32 32"><path class="s2" d="M3 22h26"/><path class="s" d="M3 17v10M5.500 18v8M9 18v8M14 18v8M21 18v8M29 17v10"/><path class="bs" d="M3 13C10 12 20 10 29 3"/></symbol>
+  <symbol id="i-mesh" viewBox="0 0 32 32"><path class="a s" d="M16 3l12 6-12 6L4 9z"/><path class="c s" d="M4 9l12 6v14L4 23z"/><path class="g s" d="M28 9v14l-12 6V15z"/><path class="s1" d="M8 7l12 6v14M12 5l12 6v14M24 7 12 13v14M20 5 8 11v14M4 13.700l12 6 12-6M4 18.300l12 6 12-6"/></symbol>
+  <symbol id="i-meshclear" viewBox="0 0 32 32"><path class="a s" d="M14 4l10 5-10 5L4 9z"/><path class="a s" d="M4 9l10 5v12L4 21z"/><path class="a s" d="M24 9v12l-10 5V14z"/><path class="s1" d="M9 6.500l10 5v12M19 6.500l-10 5v12M4 15l10 5 10-5"/><path class="rs" d="M19 19l9 9M28 19l-9 9"/></symbol>
+  <symbol id="i-smooth" viewBox="0 0 32 32"><path class="s" d="M3 10l5-5 4 7 5-6 4 6 4-5 4 3"/><path class="b" d="M14.500 12h3v5h3.500l-5 6-5-6h3.500z"/><path class="s2c" d="M3 27c5-4 9-4 13 0s8 4 13 0"/></symbol>
+  <symbol id="i-quality" viewBox="0 0 32 32"><path class="s2" d="M3 28h26M3 28V4"/><path class="r" d="M6 22h4v6H6z"/><path class="b" d="M11.500 17h4v11h-4z"/><path class="g" d="M17 9h4v19h-4zM22.500 13h4v15h-4z"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 32 32"><path class="a s" d="M10 12l8-4 8 4-8 4zM10 12v10l8 4V16zM26 12v10l-8 4"/><path class="b s" fill-opacity=".75" d="M4 6l14 5v17L4 23z"/></symbol>
+  <symbol id="i-bdf" viewBox="0 0 32 32"><path class="w s" d="M6 3h14l6 6v20H6z"/><path class="s" d="M20 3v6h6"/><path class="c" d="M3 15h22v10H3z"/><text x="14" y="23" text-anchor="middle" font-size="8" font-weight="700" fill="#fff" font-family="Arial">BDF</text></symbol>
+  <symbol id="i-cfd" viewBox="0 0 32 32"><path class="w s" d="M6 3h14l6 6v20H6z"/><path class="s" d="M20 3v6h6"/><path class="g" d="M3 15h22v10H3z"/><text x="14" y="23" text-anchor="middle" font-size="8" font-weight="700" fill="#fff" font-family="Arial">CFD</text></symbol>
+  <symbol id="i-editor" viewBox="0 0 32 32"><rect class="w s" x="3" y="5" width="26" height="22" rx="1.500"/><path class="c" d="M3 5h26v5H3z"/><path class="s2" d="M11 14l-4 4.500 4 4.500M21 14l4 4.500-4 4.500"/><path class="bs" d="M17.500 13l-3 11"/></symbol>
+  <symbol id="i-record" viewBox="0 0 32 32"><rect class="w s" x="5" y="3" width="22" height="26" rx="1.500"/><path class="s" d="M14 10h9M14 16h9M14 22h9"/><circle class="r" cx="10" cy="10" r="2"/><circle class="b" cx="10" cy="16" r="2"/><circle class="g" cx="10" cy="22" r="2"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 32 32"><path class="s2" d="M4 11V4h7M21 4h7v7M28 21v7h-7M11 28H4v-7"/><path class="c s" d="M16 9l7 3.500-7 3.500-7-3.500zM9 12.500l7 3.500v7l-7-3.500zM23 12.500v7L16 23"/></symbol>
+  <symbol id="i-iso" viewBox="0 0 32 32"><path class="a s" d="M16 4l11 5.500L16 15 5 9.500z"/><path class="c s" d="M5 9.500 16 15v13L5 22.500z"/><path class="a2 s" d="M27 9.500v13L16 28V15z"/></symbol>
+  <symbol id="i-vx" viewBox="0 0 32 32"><rect class="w s" x="5" y="5" width="22" height="22" rx="2"/><text x="16" y="22" text-anchor="middle" font-size="15" font-weight="700" fill="#d9480f" font-family="Arial">X</text></symbol>
+  <symbol id="i-vy" viewBox="0 0 32 32"><rect class="w s" x="5" y="5" width="22" height="22" rx="2"/><text x="16" y="22" text-anchor="middle" font-size="15" font-weight="700" fill="#2b8a3e" font-family="Arial">Y</text></symbol>
+  <symbol id="i-vz" viewBox="0 0 32 32"><rect class="w s" x="5" y="5" width="22" height="22" rx="2"/><text x="16" y="22" text-anchor="middle" font-size="15" font-weight="700" fill="#2f6fd0" font-family="Arial">Z</text></symbol>
+  <symbol id="i-deselect" viewBox="0 0 32 32"><path class="s" stroke-dasharray="3 2.500" fill="none" d="M5 5h22v22H5z"/><path class="rs" d="M11 11l10 10M21 11 11 21"/></symbol>
+</svg>
+
 <div id="app">
-  <header id="bar">
-    <b class="brand">BlockHex</b>
-    <button id="btnImport" title="导入 STEP / IGES / BREP">导入几何</button>
-    <button id="btnOpen">打开会话</button>
-    <button id="btnSave">保存会话</button>
-    <span class="sep"></span>
-    <button id="btnUndo" title="Ctrl+Z">撤销</button>
-    <button id="btnRedo" title="Ctrl+Y">重做</button>
-    <span class="sep"></span>
-    <button data-view="fit">适应窗口</button>
-    <button data-view="iso">等轴</button>
-    <button data-view="x">+X</button>
-    <button data-view="y">+Y</button>
-    <button data-view="z">+Z</button>
-    <span class="sep"></span>
-    <label>示例 <select id="selExample"><option value="">选择…</option></select></label>
+  <header id="titlebar">
+    <svg class="logo"><use href="#i-logo"/></svg>
+    <b class="brand">BlockHex 分块六面体网格</b>
+    <span class="tsep"></span>
+    <button id="btnUndo" class="qa" title="撤销 (Ctrl+Z)"><svg><use href="#i-undo"/></svg></button>
+    <button id="btnRedo" class="qa" title="重做 (Ctrl+Y)"><svg><use href="#i-redo"/></svg></button>
     <span class="grow"></span>
-    <button id="btnHelp">操作说明</button>
+    <span id="docName"></span>
     <input type="file" id="fileStep" accept=".step,.stp,.iges,.igs,.brep" multiple hidden>
     <input type="file" id="fileSession" accept=".json" hidden>
     <input type="file" id="fileScript" accept=".js,.txt" hidden>
   </header>
+  <nav id="tabs">
+    <button data-tab="file">文件</button>
+    <button data-tab="geom" class="on">几何</button>
+    <button data-tab="block">分块</button>
+    <button data-tab="twod">二维</button>
+    <button data-tab="vert">顶点</button>
+    <button data-tab="assoc">关联</button>
+    <button data-tab="disc">离散</button>
+    <button data-tab="mesh">网格</button>
+    <button data-tab="export">导出</button>
+    <button data-tab="script">脚本</button>
+  </nav>
+  <div id="ribbon"></div>
+
   <div id="main">
-    <aside id="left">
-      <nav id="tabs">
-        <button data-tab="geom" class="on">几何</button>
-        <button data-tab="block">分块</button>
-        <button data-tab="twod">二维</button>
-        <button data-tab="vert">顶点</button>
-        <button data-tab="assoc">关联</button>
-        <button data-tab="disc">离散</button>
-        <button data-tab="mesh">网格</button>
-        <button data-tab="export">导出</button>
-        <button data-tab="script">脚本</button>
+    <aside id="side">
+      <div class="phead"><span class="grip"></span>模型管理器</div>
+      <div id="tree">
+        <div class="tgroup">几何</div>
+        <div class="trow"><i class="dot" style="background:#7f8ea3"></i><span>几何体</span><em id="tnSolid">0</em></div>
+        <div class="trow"><i class="dot" style="background:#98a4b3"></i><span>几何面</span><em id="tnSurf">0</em><input type="checkbox" data-show="gs" checked title="显示几何面"></div>
+        <div class="trow"><i class="dot" style="background:#343a40"></i><span>几何线</span><em id="tnCurve">0</em><input type="checkbox" data-show="gc" checked title="显示几何线"></div>
+        <div class="trow"><i class="dot" style="background:#212529;border-radius:50%"></i><span>几何点</span><em id="tnPoint">0</em><input type="checkbox" data-show="gp" checked title="显示几何点"></div>
+        <div class="tgroup">拓扑</div>
+        <div class="trow"><i class="dot" style="background:#364fc7"></i><span>块</span><em id="tnBlock">0</em></div>
+        <div id="blockList"></div>
+        <div class="trow"><i class="dot" style="background:#748ffc"></i><span>块面</span><em id="tnFace">0</em><input type="checkbox" data-show="tf" checked title="显示块面"></div>
+        <div class="trow"><i class="dot" style="background:#364fc7;height:3px"></i><span>块边</span><em id="tnEdge">0</em><input type="checkbox" data-show="te" checked title="显示块边"></div>
+        <div class="trow"><i class="dot" style="background:#364fc7;border-radius:50%"></i><span>块顶点</span><em id="tnVert">0</em><input type="checkbox" data-show="tv" checked title="显示块顶点"></div>
+        <div class="trow"><i class="dot" style="background:#f08c00;border-radius:50%"></i><span>边节点</span><em></em><input type="checkbox" data-show="en" title="显示边上的节点分布"></div>
+        <div class="tgroup">网格</div>
+        <div class="trow"><i class="dot" style="background:#40c057"></i><span>六面体</span><em id="tnHex">0</em><input type="checkbox" data-show="ms" checked title="显示网格"></div>
+        <div class="trow"><i class="dot" style="background:#868e96;border-radius:50%"></i><span>节点</span><em id="tnNode">0</em></div>
+        <div class="tgroup">分组 <em id="tnGroup">0</em></div>
+        <div id="groupList"></div>
+      </div>
+      <nav id="sideTabs">
+        <button data-side="log" class="on">记录</button>
+        <button data-side="info">信息</button>
+        <button data-side="sel">已选 <span id="selCount"></span></button>
       </nav>
-
-      <section data-panel="geom">
-        <h4>导入</h4>
-        <div class="row"><label>三角化精度 <select id="inDefl"><option value="0.002">粗</option><option value="0.0005" selected>中</option><option value="0.0001">细</option></select></label></div>
-        <div class="row"><button id="opImport">导入 STEP/IGES/BREP…</button><button id="opClearGeom">清空几何</button></div>
-        <div class="row"><button id="opJoinGeom" title="把选中的碎面合并成一个几何面，或把首尾相连的碎线合并成一条几何线；关联时可以整体当作目标">合并所选几何面 / 线</button></div>
-        <p class="hint">也可以把文件直接拖进视图。导入后曲面自动识别为平面 / 圆柱 / 球（解析投影），其余按三角面最近点投影。</p>
-        <h4>显示</h4>
-        <div class="row wrap">
-          <label><input type="checkbox" data-show="gs" checked>几何面</label>
-          <label><input type="checkbox" data-show="gc" checked>几何线</label>
-          <label><input type="checkbox" data-show="gp" checked>几何点</label>
-        </div>
-        <div class="row"><label>几何面透明度 <input type="range" id="inGeomAlpha" min="0.05" max="1" step="0.05" value="0.35"></label></div>
-        <div class="row wrap">
-          <label><input type="checkbox" data-show="tf" checked>块面</label>
-          <label><input type="checkbox" data-show="te" checked>块边</label>
-          <label><input type="checkbox" data-show="tv" checked>块顶点</label>
-          <label><input type="checkbox" data-show="en">边节点</label>
-          <label><input type="checkbox" data-show="ms" checked>网格</label>
-        </div>
-        <div class="row"><label>块面透明度 <input type="range" id="inTopoAlpha" min="0.05" max="1" step="0.05" value="0.25"></label></div>
-      </section>
-
-      <section data-panel="block" hidden>
-        <h4>创建块</h4>
-        <div class="row"><label>方式 <select id="selSolidMode"><option value="box">包围盒（不关联）</option><option value="structured">结构块（关联点线面）</option><option value="ogrid">O 型块（圆柱 / 球）</option></select></label><button id="opBlockOnSolid">在几何体上建块</button></div>
-        <p class="hint">选中几何体则只对该体；不选则包住全部几何。结构块要求几何体是 8 点 12 线 6 面；O 型块用下面 O 型切分的比例和层数。</p>
-        <div class="row grid6">
-          <input id="bx0" value="0" title="X最小"><input id="by0" value="0" title="Y最小"><input id="bz0" value="0" title="Z最小">
-          <input id="bx1" value="1" title="X最大"><input id="by1" value="1" title="Y最大"><input id="bz1" value="1" title="Z最大">
-        </div>
-        <div class="row"><button id="opBlockBox">按范围建块 (最小XYZ / 最大XYZ)</button></div>
-        <div class="row"><button id="opBlock8">由所选 8 个顶点建块</button></div>
-        <div class="row"><label>距离 <input id="inExtD" value="1"></label><label>层数 <input id="inExtN" value="5"></label><button id="opExtrude">拉伸所选面</button></div>
-        <h4>切分</h4>
-        <div class="row"><label>比例 <input id="inSplitT" value="0.5"></label><button id="opSplit">沿所选边切分</button></div>
-        <div class="row"><button id="opSplitAt">按所选顶点 / 几何实体的位置切分</button></div>
-        <div class="row"><label><input type="checkbox" id="ckSplitOnly">只切所选的块 / 二维面（相邻块不切，变成复合面）</label></div>
-        <div class="row"><button id="opExtend">延伸切分（块或二维面 + 边上的顶点）</button></div>
-        <div class="row"><button id="opSplitEdgeOnly">只切边（不切块）</button><button id="opJoinEdges">接合 2 条边</button></div>
-        <div class="row"><label>系数 <input id="inUnref" value="2"></label><button id="opUnrefine">反细化（块 + 方向边）</button></div>
-        <p class="hint">在视图里点边的哪个位置，比例就取那个位置；不勾选时切分贯穿整层块。反细化后网格在该块处为半共形（有悬挂节点）。</p>
-        <h4>O 型切分 (O-grid)</h4>
-        <div class="row"><label>比例 <input id="inOgK" value="0.5"></label><label>层数 <input id="inOgN" value="5"></label><button id="opOgrid">执行</button></div>
-        <div class="row"><label><input type="checkbox" id="ckOgProp">排除面后面的相邻块一起切</label></div>
-        <p class="hint">选块（可多个）；再选不需要包边的块面作为排除面（可不选）。</p>
-        <h4>删除 / 合并</h4>
-        <div class="row"><button id="opDelete">删除所选顶点 / 边 / 面 / 块</button></div>
-        <div class="row"><label><input type="checkbox" id="ckKeepLower">保留低一维的实体（块删后留下面，面删后留下边）</label></div>
-        <div class="row"><button id="opMerge2">合并顶点</button><button id="opFuseEdges">合并 2 条边</button><button id="opFuseFaces">合并 2 个面</button></div>
-        <div class="row"><label><input type="checkbox" id="ckMid">保留的顶点放到中点</label></div>
-        <p class="hint">后选的并入先选的。同一块内合并 2 条边得到三棱柱块，把一个面的 4 个顶点合成 1 个得到四棱锥块。</p>
-        <div class="row"><button id="opFuseBlocks">合并 2 个块为 1 个</button><button id="opInsertHole">插入孔（分开所选公共面）</button></div>
-        <div class="row grid3"><input id="inCpX" value="0" title="复制偏移 dX"><input id="inCpY" value="0" title="dY"><input id="inCpZ" value="0" title="dZ"></div>
-        <div class="row"><button id="opCopy">复制所选块（偏移 dX dY dZ）</button><button id="opExtract">提取所选块</button></div>
-        <div class="row"><label>容差 <input id="inGlueTol" value="1e-6"></label><button id="opGlue">粘合重合顶点</button></div>
-        <h4>分组 / 可见性</h4>
-        <div class="row"><label>组名 <input id="inGroup" value="PART1" class="wide"></label></div>
-        <div class="row"><button id="opGroup">设为该组</button><button id="opGroupAdd">加入</button><button id="opGroupDel">移出</button></div>
-        <p class="hint">对所选顶点 / 边 / 面 / 块生效；一个实体可以属于多个组。块的第一个组决定 BDF 里的 PSOLID，其余组和点线面的组导出为 SET1。</p>
-        <div class="row"><button id="opHide">隐藏所选块</button><button id="opShowAll">显示全部块</button></div>
-      </section>
-
-      <section data-panel="twod" hidden>
-        <h4>独立顶点 / 边 / 二维面</h4>
-        <div class="row"><button id="opVertex">创建顶点（所选几何点，或“顶点”页的坐标）</button></div>
-        <div class="row"><button id="opEdge">创建边（2 个顶点，或所选几何线）</button></div>
-        <div class="row"><label>方式 <select id="selFaceMode"><option value="structured">结构面（关联点线面）</option><option value="free">自由面</option><option value="unstructured">非结构面</option></select></label><label><input type="checkbox" id="ckFaceAssoc" checked>关联到面</label></div>
-        <div class="row"><button id="opFace">创建二维面（4 个顶点，或所选几何面）</button></div>
-        <p class="hint">二维面的切分、延伸切分、删除、分组、关联、段数都用“分块 / 关联 / 离散”页里同样的按钮。没有块的二维面会划成四边形，导出为 CQUAD4。</p>
-        <h4>面 O 型切分</h4>
-        <div class="row"><button id="opOgridF">对所选二维面做 O 型切分</button></div>
-        <p class="hint">比例和层数用“分块”页 O 型切分的输入；同时选中的边作为不包边的排除边。</p>
-        <h4>旋转生成块（绕 X 轴）</h4>
-        <div class="row"><label>范围 <select id="selRevol"><option value="quarter">1/4 圈</option><option value="half">半圈</option><option value="full">整圈</option></select></label><label>O 型比例 <input id="inRevK" value="1"></label></div>
-        <div class="row"><button id="opRevolve">旋转全部二维面生成块</button></div>
-        <p class="hint">可选 1 条边指定 O 型线（之前用切分画在二维面里的那条线）：线上方的面旋转成块，线和轴之间的面变成一个中心块。不选 O 型线时，贴着轴的面旋转成三棱柱退化块。</p>
-      </section>
-
-      <section data-panel="vert" hidden>
-        <h4>坐标</h4>
-        <div class="row"><label><input type="checkbox" id="ckX" checked>X <input id="inVX" value="0"></label></div>
-        <div class="row"><label><input type="checkbox" id="ckY" checked>Y <input id="inVY" value="0"></label></div>
-        <div class="row"><label><input type="checkbox" id="ckZ" checked>Z <input id="inVZ" value="0"></label></div>
-        <div class="row"><button id="opSetCoord">应用到所选顶点</button></div>
-        <p class="hint">多选顶点时只修改勾选的分量。</p>
-        <div class="row"><label><input type="checkbox" id="ckDrag">拖动模式（按住顶点拖动，受关联几何约束）</label></div>
-        <div class="row"><label>拖动方向 <select id="selDragAxis"><option value="-1">屏幕平面</option><option value="0">只沿 X</option><option value="1">只沿 Y</option><option value="2">只沿 Z</option></select></label></div>
-        <div class="row"><label><input type="checkbox" id="ckDragGeom">约束在所选的几何线 / 面上</label></div>
-        <p class="hint">拖动模式下按 x / y / z 键锁定方向，空格恢复屏幕平面。</p>
-        <h4>对齐 / 投影</h4>
-        <div class="row"><button id="opAlign">对齐到前两个所选顶点的连线</button></div>
-        <div class="row"><button id="opAlignSurf">对齐到几何面（顶点 + 2 个点定直线 + 几何面）</button></div>
-        <div class="row"><button id="opProject">投影到关联几何 (所选 / 全部)</button></div>
-        <h4>变换 (所选块，不选则全部)</h4>
-        <div class="row grid3"><input id="inTx" value="0"><input id="inTy" value="0"><input id="inTz" value="0"></div>
-        <div class="row"><button id="opTranslate">平移 (dX dY dZ)</button></div>
-        <div class="row"><label>轴 <select id="inRotAxis"><option>X</option><option>Y</option><option selected>Z</option><option>自定义</option></select></label><label>角度° <input id="inRotAng" value="90"></label><button id="opRotate">旋转</button></div>
-        <div class="row"><label>比例 <input id="inScale" value="2"></label><button id="opScale">缩放</button></div>
-        <div class="row"><label>平面 <select id="inMirror"><option value="0">YZ (X=0)</option><option value="1">ZX (Y=0)</option><option value="2">XY (Z=0)</option><option value="3">自定义法向</option></select></label><button id="opMirror">镜像</button></div>
-        <div class="row"><label>自定义方向 <input id="inRotDir" value="0 0 1" class="wide"></label></div>
-        <div class="row"><label>中心 / 过点 <input id="inCenter" value="0 0 0" class="wide"></label></div>
-        <p class="hint">旋转轴、缩放中心、镜像平面都过“中心 / 过点”。几何不随拓扑移动，被移动实体的几何关联会清除。</p>
-      </section>
-
-      <section data-panel="assoc" hidden>
-        <h4>手动关联</h4>
-        <div class="row"><label><input type="checkbox" id="ckMove" checked>同时把顶点移到几何上</label></div>
-        <div class="row"><button id="opAssoc">所选拓扑 → 所选几何</button><button id="opUnassoc">取消关联</button></div>
-        <p class="hint">顶点→点/线/面，边→线/面，块面→面。先选拓扑实体，再打开几何过滤器选 1 个几何实体。</p>
-        <h4>自动关联</h4>
-        <div class="row"><label>容差 <input id="inAssocTol" value=""></label></div>
-        <div class="row"><button id="opAutoV">顶点 → 最近几何</button></div>
-        <div class="row"><button id="opAutoE">边 → 线/面 (按端点关联)</button></div>
-        <div class="row"><button id="opAutoF">面 → 面 (按边关联)</button></div>
-        <div class="row"><button id="opAutoAll">一键：外表面全部自动关联</button></div>
-        <p class="hint">不选实体时作用于全部外表面实体。</p>
-        <h4>颜色</h4>
-        <p class="legend"><i style="background:#e03131"></i>关联到点 <i style="background:#2f9e44"></i>关联到线 <i style="background:#1098ad"></i>关联到面 <i style="background:#364fc7"></i>未关联</p>
-      </section>
-
-      <section data-panel="disc" hidden>
-        <h4>段数</h4>
-        <div class="row"><label>默认段数 <input id="inDefN" value="10"></label><button id="opDefN">应用</button></div>
-        <div class="row"><label>所选边段数 <input id="inEdgeN" value="10"></label><button id="opEdgeN">应用</button></div>
-        <p class="hint">段数自动传播到同一层的所有平行边。</p>
-        <div class="row"><label>单元尺寸 <input id="inSize" value=""></label><button id="opSize">按尺寸设段数</button></div>
-        <h4>节点分布律</h4>
-        <div class="row"><label>类型 <select id="inLaw">
-          <option value="uni">均匀</option><option value="geo">等比</option><option value="bigeo">双向等比</option>
-          <option value="hyp">双曲 (首末长度)</option><option value="beta">Beta 壁面加密</option></select></label></div>
-        <div class="row"><label>公比 <input id="inLawR" value="1.2"></label><label>末端公比 <input id="inLawR2" value="1.2"></label></div>
-        <div class="row"><label>首长 <input id="inLawS1" value="0.01"></label><label>末长 <input id="inLawS2" value="0.01"></label></div>
-        <div class="row"><label>Beta <input id="inLawB" value="1.05"></label><label><input type="checkbox" id="ckLawPar" checked>平行边同步</label></div>
-        <div class="row"><button id="opLaw">应用到所选边</button><button id="opLawRev">反向</button></div>
-        <p class="hint">分布从点边时离得近的那个端点起算；勾选“边节点”显示可直接看到效果。</p>
-      </section>
-
-      <section data-panel="mesh" hidden>
-        <h4>生成</h4>
-        <div class="row"><button id="opMesh" class="primary">生成六面体网格</button><button id="opMeshClear">清除</button></div>
-        <p class="hint">选中块则只划分所选块。算法同 Magix3D：边按曲线参数布点 → 面超限插值后投影 → 块三维超限插值。</p>
-        <div class="row"><label>迭代 <input id="inSmooth" value="5"></label><button id="opSmooth">拉普拉斯光顺</button></div>
-        <h4>质量 (缩放雅可比) 与贴面误差</h4>
-        <pre id="qualText">尚未生成网格</pre>
-        <div id="qualHist"></div>
-        <div class="row"><label>着色 <select id="inColor"><option value="q">质量</option><option value="b">块</option><option value="n">单色</option></select></label></div>
-        <div class="row"><label>只显示质量 &lt; <input id="inQThr" value="1"></label><button id="opQThr">应用</button></div>
-        <h4>剖切查看</h4>
-        <div class="row"><label>轴 <select id="inClipAxis"><option value="-1">关</option><option value="0">X</option><option value="1">Y</option><option value="2">Z</option></select></label><input type="range" id="inClip" min="0" max="1" step="0.01" value="0.5"></div>
-      </section>
-
-      <section data-panel="export" hidden>
-        <h4>Nastran BDF</h4>
-        <div class="row"><label>E <input id="inE" value="2.1+5"></label><label>ν <input id="inNu" value="0.3"></label><label>ρ <input id="inRho" value="7.85-9"></label></div>
-        <div class="row"><button id="opBDF" class="primary">导出 BDF</button><button id="opVTK">导出 VTK</button></div>
-        <p class="hint">GRID* 大字段 + CHEXA；每个分组一个 PSOLID。退化块的单元导出为 CPENTA / CPYRAM，二维面导出为 CQUAD4 + PSHELL，其余分组导出为 SET1。</p>
-        <h4>流体网格（Fluent MSH / CGNS）</h4>
-        <div class="row"><label>缩放系数 <input id="inCfdScale" value="1" title="坐标乘以该系数后写出；模型单位是 mm 而求解器按 m 读取时填 0.001"></label></div>
-        <div class="row"><button id="opMSH" class="primary">导出 MSH</button><button id="opCGNS">导出 CGNS</button></div>
-        <p class="hint">边界区取自块面的分组（“分块”页：选中面，填组名，设为该组），组名含 inlet / outlet / sym 的分别导出为速度进口 / 压力出口 / 对称面，其余和未分组的外表面都是壁面，类型可以在 Fluent 里再改。块的第一个组是单元区。MSH 是 Fluent 的 ASCII 网格（File → Read → Mesh），CGNS 是 ADF 格式的非结构网格（File → Import → CGNS → Mesh）。独立的二维面不导出。</p>
-        <h4>会话</h4>
-        <div class="row"><button id="opSave">保存会话 (.json)</button><button id="opOpen">打开会话</button></div>
-        <p class="hint">会话内含原始几何文件和全部分块、关联、离散设置。</p>
-      </section>
-
-      <section data-panel="script" hidden>
-        <h4>脚本</h4>
-        <div class="row"><label>示例 <select id="selScript"><option value="">选择…</option></select></label><button id="btnScriptOpen">打开…</button><button id="btnScriptSave">保存</button></div>
-        <textarea id="scriptText" spellcheck="false" placeholder="JavaScript 脚本，例如：&#10;bh.reset();&#10;await bh.importStep('bh_hollow_box.step');&#10;const b = bh.blockOnSolid('V0');"></textarea>
-        <div class="row"><button id="btnScriptRun" class="primary" title="Ctrl+Enter">运行脚本</button><button id="btnScriptApi">接口列表</button></div>
-        <pre id="scriptOut"></pre>
-        <h4>操作录制</h4>
-        <p class="hint">界面上的每一步操作都记成一行脚本，可以直接回放。导入的文件按文件名引用：示例模型和本次打开页面后导入过的文件可用。</p>
-        <textarea id="scriptRec" readonly spellcheck="false"></textarea>
-        <div class="row"><button id="btnRecCopy">复制到编辑器</button><button id="btnRecSave">保存</button><button id="btnRecClear">清空</button></div>
-      </section>
+      <div id="sideBody">
+        <div id="log" data-sidepane="log"></div>
+        <pre id="info" data-sidepane="info" hidden>未选择</pre>
+        <div id="selList" data-sidepane="sel" hidden></div>
+      </div>
     </aside>
+
+    <div id="vtools">
+      <button data-view="fit" title="适应窗口 (F)"><svg><use href="#i-fit"/></svg></button>
+      <button data-view="iso" title="等轴视图"><svg><use href="#i-iso"/></svg></button>
+      <button data-view="x" title="沿 X 看"><svg><use href="#i-vx"/></svg></button>
+      <button data-view="y" title="沿 Y 看"><svg><use href="#i-vy"/></svg></button>
+      <button data-view="z" title="沿 Z 看"><svg><use href="#i-vz"/></svg></button>
+      <i></i>
+      <button id="btnClearSel" title="清空选择 (Esc)"><svg><use href="#i-deselect"/></svg></button>
+      <button id="btnTaskShow" title="显示 / 隐藏操作面板"><svg><use href="#i-record"/></svg></button>
+    </div>
 
     <div id="view">
       <canvas id="cv"></canvas>
-      <div id="filters">
-        <span>选择</span>
-        <button data-f="tv" class="on" title="块顶点 (1)">顶点</button>
-        <button data-f="te" class="on" title="块边 (2)">边</button>
-        <button data-f="tf" class="on" title="块面 (3)">块面</button>
-        <button data-f="tb" title="块 (4)">块</button>
-        <i></i>
-        <button data-f="gp" title="几何点 (5)">几何点</button>
-        <button data-f="gc" title="几何线 (6)">几何线</button>
-        <button data-f="gs" title="几何面 (7)">几何面</button>
-        <button data-f="gv" title="几何体 (8)">几何体</button>
-        <i></i>
-        <button id="btnClearSel" title="Esc">清空选择</button>
+      <div id="dock">
+        <div id="taskPanel" class="fpanel">
+          <div class="fhead"><span class="grip"></span><b id="taskTitle"></b><span class="grow"></span><button id="btnTaskMin" title="折叠">–</button><button id="btnTaskClose" title="关闭">×</button></div>
+          <div class="fbody">
+
+      <section data-panel="file" hidden>
+        <div class="task" data-task="start" data-title="开始">
+          <fieldset><legend>流程</legend>
+            <p class="hint">导入几何 → 在几何体上建块 → 切分 / O 型切分 / 删除块，让块结构贴合形状 → 把顶点、边、面关联到几何 → 设置段数与分布 → 生成网格 → 检查质量 → 导出。</p>
+          </fieldset>
+          <fieldset><legend>示例模型</legend>
+            <div class="row"><label>示例 <select id="selExample"><option value="">选择…</option></select></label></div>
+            <p class="hint">也可以把 STEP / IGES / BREP 文件直接拖进视图。完整的示例流程在“脚本”页的示例脚本里。</p>
+          </fieldset>
+        </div>
+      </section>
+
+      <section data-panel="geom">
+        <div class="task" data-task="import" data-title="导入几何">
+          <fieldset><legend>导入</legend>
+            <div class="row"><label>三角化精度 <select id="inDefl"><option value="0.002">粗</option><option value="0.0005" selected>中</option><option value="0.0001">细</option></select></label></div>
+            <div class="row"><button id="opImport" class="primary">导入 STEP/IGES/BREP…</button><button id="opClearGeom">清空几何</button></div>
+            <p class="hint">也可以把文件直接拖进视图。导入后曲面自动识别为平面 / 圆柱 / 球（解析投影），其余按三角面最近点投影。</p>
+          </fieldset>
+        </div>
+        <div class="task" data-task="join" data-title="合并几何" hidden>
+          <fieldset><legend>合并</legend>
+            <div class="row"><button id="opJoinGeom" class="primary" title="把选中的碎面合并成一个几何面，或把首尾相连的碎线合并成一条几何线；关联时可以整体当作目标">合并所选几何面 / 线</button></div>
+            <p class="hint">在“选择”面板里打开几何面或几何线，选中至少 2 个碎面，或至少 2 条首尾相连的线。合并后关联时可以整体当作目标。</p>
+          </fieldset>
+        </div>
+        <div class="task" data-task="display" data-title="显示" hidden>
+          <fieldset><legend>透明度</legend>
+            <div class="row"><label>几何面 <input type="range" id="inGeomAlpha" min="0.05" max="1" step="0.05" value="0.35"></label></div>
+            <div class="row"><label>块面 <input type="range" id="inTopoAlpha" min="0.05" max="1" step="0.05" value="0.25"></label></div>
+            <p class="hint">各类实体的显示开关在左侧“模型管理器”里。</p>
+          </fieldset>
+        </div>
+      </section>
+
+      <section data-panel="block" hidden>
+        <div class="task" data-task="create" data-title="创建块">
+          <fieldset><legend>在几何体上</legend>
+            <div class="row"><label>方式 <select id="selSolidMode"><option value="box">包围盒（不关联）</option><option value="structured">结构块（关联点线面）</option><option value="ogrid">O 型块（圆柱 / 球）</option></select></label></div>
+            <div class="row"><button id="opBlockOnSolid" class="primary">在几何体上建块</button></div>
+            <p class="hint">选中几何体则只对该体；不选则包住全部几何。结构块要求几何体是 8 点 12 线 6 面；O 型块用 O 型切分的比例和层数。</p>
+          </fieldset>
+          <fieldset><legend>按范围</legend>
+            <div class="row grid6">
+              <input id="bx0" value="0" title="X最小"><input id="by0" value="0" title="Y最小"><input id="bz0" value="0" title="Z最小">
+              <input id="bx1" value="1" title="X最大"><input id="by1" value="1" title="Y最大"><input id="bz1" value="1" title="Z最大">
+            </div>
+            <div class="row"><button id="opBlockBox">按范围建块 (最小XYZ / 最大XYZ)</button></div>
+          </fieldset>
+          <fieldset><legend>由顶点</legend>
+            <div class="row"><button id="opBlock8">由所选 8 个顶点建块</button></div>
+          </fieldset>
+        </div>
+        <div class="task" data-task="extrude" data-title="拉伸" hidden>
+          <fieldset><legend>参数</legend>
+            <div class="row"><label>距离 <input id="inExtD" value="1"></label><label>层数 <input id="inExtN" value="5"></label></div>
+            <div class="row"><button id="opExtrude" class="primary">拉伸所选面</button></div>
+            <p class="hint">选外表面的块面，沿法向拉出一层新块。</p>
+          </fieldset>
+        </div>
+        <div class="task" data-task="split" data-title="切分" hidden>
+          <fieldset><legend>沿边切分</legend>
+            <div class="row"><label>比例 <input id="inSplitT" value="0.5"></label><button id="opSplit" class="primary">沿所选边切分</button></div>
+            <div class="row"><button id="opSplitAt">按所选顶点 / 几何实体的位置切分</button></div>
+            <div class="row"><label><input type="checkbox" id="ckSplitOnly">只切所选的块 / 二维面（相邻块不切，变成复合面）</label></div>
+            <p class="hint">在视图里点边的哪个位置，比例就取那个位置；不勾选时切分贯穿整层块。</p>
+          </fieldset>
+          <fieldset><legend>其他切分</legend>
+            <div class="row"><button id="opExtend">延伸切分（块或二维面 + 边上的顶点）</button></div>
+            <div class="row"><button id="opSplitEdgeOnly">只切边（不切块）</button><button id="opJoinEdges">接合 2 条边</button></div>
+            <div class="row"><label>系数 <input id="inUnref" value="2"></label><button id="opUnrefine">反细化（块 + 方向边）</button></div>
+            <p class="hint">反细化后网格在该块处为半共形（有悬挂节点）。</p>
+          </fieldset>
+        </div>
+        <div class="task" data-task="ogrid" data-title="O 型切分 (O-grid)" hidden>
+          <fieldset><legend>参数</legend>
+            <div class="row"><label>比例 <input id="inOgK" value="0.5"></label><label>层数 <input id="inOgN" value="5"></label></div>
+            <div class="row"><label><input type="checkbox" id="ckOgProp">排除面后面的相邻块一起切</label></div>
+            <div class="row"><button id="opOgrid" class="primary">执行</button></div>
+            <p class="hint">选块（可多个）；再选不需要包边的块面作为排除面（可不选）。</p>
+          </fieldset>
+        </div>
+        <div class="task" data-task="delete" data-title="删除" hidden>
+          <fieldset><legend>删除</legend>
+            <div class="row"><button id="opDelete" class="primary">删除所选顶点 / 边 / 面 / 块</button></div>
+            <div class="row"><label><input type="checkbox" id="ckKeepLower">保留低一维的实体（块删后留下面，面删后留下边）</label></div>
+          </fieldset>
+        </div>
+        <div class="task" data-task="merge" data-title="合并" hidden>
+          <fieldset><legend>顶点 / 边 / 面</legend>
+            <div class="row"><button id="opMerge2">合并顶点</button><button id="opFuseEdges">合并 2 条边</button><button id="opFuseFaces">合并 2 个面</button></div>
+            <div class="row"><label><input type="checkbox" id="ckMid">保留的顶点放到中点</label></div>
+            <p class="hint">后选的并入先选的。同一块内合并 2 条边得到三棱柱块，把一个面的 4 个顶点合成 1 个得到四棱锥块。</p>
+          </fieldset>
+          <fieldset><legend>块</legend>
+            <div class="row"><button id="opFuseBlocks">合并 2 个块为 1 个</button><button id="opInsertHole">插入孔（分开所选公共面）</button></div>
+          </fieldset>
+          <fieldset><legend>粘合</legend>
+            <div class="row"><label>容差 <input id="inGlueTol" value="1e-6"></label><button id="opGlue">粘合重合顶点</button></div>
+          </fieldset>
+        </div>
+        <div class="task" data-task="copy" data-title="复制 / 提取" hidden>
+          <fieldset><legend>偏移 dX dY dZ</legend>
+            <div class="row grid3"><input id="inCpX" value="0" title="复制偏移 dX"><input id="inCpY" value="0" title="dY"><input id="inCpZ" value="0" title="dZ"></div>
+            <div class="row"><button id="opCopy" class="primary">复制所选块</button><button id="opExtract">提取所选块</button></div>
+          </fieldset>
+        </div>
+        <div class="task" data-task="group" data-title="分组 / 可见性" hidden>
+          <fieldset><legend>分组</legend>
+            <div class="row"><label>组名 <input id="inGroup" value="PART1" class="wide"></label></div>
+            <div class="row"><button id="opGroup" class="primary">设为该组</button><button id="opGroupAdd">加入</button><button id="opGroupDel">移出</button></div>
+            <p class="hint">对所选顶点 / 边 / 面 / 块生效；一个实体可以属于多个组。块的第一个组决定 BDF 里的 PSOLID，其余组和点线面的组导出为 SET1；块面的组是流体网格的边界区。</p>
+          </fieldset>
+          <fieldset><legend>可见性</legend>
+            <div class="row"><button id="opHide">隐藏所选块</button><button id="opShowAll">显示全部块</button></div>
+          </fieldset>
+        </div>
+      </section>
+
+      <section data-panel="twod" hidden>
+        <div class="task" data-task="v2d" data-title="独立顶点 / 边 / 二维面">
+          <fieldset><legend>顶点 / 边</legend>
+            <div class="row"><button id="opVertex">创建顶点（所选几何点，或“顶点”页的坐标）</button></div>
+            <div class="row"><button id="opEdge">创建边（2 个顶点，或所选几何线）</button></div>
+          </fieldset>
+          <fieldset><legend>二维面</legend>
+            <div class="row"><label>方式 <select id="selFaceMode"><option value="structured">结构面（关联点线面）</option><option value="free">自由面</option><option value="unstructured">非结构面</option></select></label><label><input type="checkbox" id="ckFaceAssoc" checked>关联到面</label></div>
+            <div class="row"><button id="opFace" class="primary">创建二维面（4 个顶点，或所选几何面）</button></div>
+            <p class="hint">二维面的切分、延伸切分、删除、分组、关联、段数都用“分块 / 关联 / 离散”页里同样的按钮。没有块的二维面会划成四边形，导出为 CQUAD4。</p>
+          </fieldset>
+        </div>
+        <div class="task" data-task="ogridf" data-title="面 O 型切分" hidden>
+          <fieldset><legend>执行</legend>
+            <div class="row"><button id="opOgridF" class="primary">对所选二维面做 O 型切分</button></div>
+            <p class="hint">比例和层数用“分块”页 O 型切分的输入；同时选中的边作为不包边的排除边。</p>
+          </fieldset>
+        </div>
+        <div class="task" data-task="revolve" data-title="旋转生成块（绕 X 轴）" hidden>
+          <fieldset><legend>参数</legend>
+            <div class="row"><label>范围 <select id="selRevol"><option value="quarter">1/4 圈</option><option value="half">半圈</option><option value="full">整圈</option></select></label><label>O 型比例 <input id="inRevK" value="1"></label></div>
+            <div class="row"><button id="opRevolve" class="primary">旋转全部二维面生成块</button></div>
+            <p class="hint">可选 1 条边指定 O 型线（之前用切分画在二维面里的那条线）：线上方的面旋转成块，线和轴之间的面变成一个中心块。不选 O 型线时，贴着轴的面旋转成三棱柱退化块。</p>
+          </fieldset>
+        </div>
+      </section>
+
+      <section data-panel="vert" hidden>
+        <div class="task" data-task="coord" data-title="顶点坐标">
+          <fieldset><legend>坐标</legend>
+            <div class="row"><label><input type="checkbox" id="ckX" checked>X <input id="inVX" value="0"></label></div>
+            <div class="row"><label><input type="checkbox" id="ckY" checked>Y <input id="inVY" value="0"></label></div>
+            <div class="row"><label><input type="checkbox" id="ckZ" checked>Z <input id="inVZ" value="0"></label></div>
+            <div class="row"><button id="opSetCoord" class="primary">应用到所选顶点</button></div>
+            <p class="hint">多选顶点时只修改勾选的分量。</p>
+          </fieldset>
+        </div>
+        <div class="task" data-task="drag" data-title="拖动顶点" hidden>
+          <fieldset><legend>拖动</legend>
+            <div class="row"><label><input type="checkbox" id="ckDrag">拖动模式（按住顶点拖动，受关联几何约束）</label></div>
+            <div class="row"><label>拖动方向 <select id="selDragAxis"><option value="-1">屏幕平面</option><option value="0">只沿 X</option><option value="1">只沿 Y</option><option value="2">只沿 Z</option></select></label></div>
+            <div class="row"><label><input type="checkbox" id="ckDragGeom">约束在所选的几何线 / 面上</label></div>
+            <p class="hint">拖动模式下按 x / y / z 键锁定方向，空格恢复屏幕平面。</p>
+          </fieldset>
+        </div>
+        <div class="task" data-task="align" data-title="对齐 / 投影" hidden>
+          <fieldset><legend>对齐</legend>
+            <div class="row"><button id="opAlign">对齐到前两个所选顶点的连线</button></div>
+            <div class="row"><button id="opAlignSurf">对齐到几何面（顶点 + 2 个点定直线 + 几何面）</button></div>
+          </fieldset>
+          <fieldset><legend>投影</legend>
+            <div class="row"><button id="opProject">投影到关联几何 (所选 / 全部)</button></div>
+          </fieldset>
+        </div>
+        <div class="task" data-task="transform" data-title="变换 (所选块，不选则全部)" hidden>
+          <fieldset><legend>平移 dX dY dZ</legend>
+            <div class="row grid3"><input id="inTx" value="0"><input id="inTy" value="0"><input id="inTz" value="0"></div>
+            <div class="row"><button id="opTranslate">平移</button></div>
+          </fieldset>
+          <fieldset><legend>旋转 / 缩放 / 镜像</legend>
+            <div class="row"><label>轴 <select id="inRotAxis"><option>X</option><option>Y</option><option selected>Z</option><option>自定义</option></select></label><label>角度° <input id="inRotAng" value="90"></label><button id="opRotate">旋转</button></div>
+            <div class="row"><label>比例 <input id="inScale" value="2"></label><button id="opScale">缩放</button></div>
+            <div class="row"><label>平面 <select id="inMirror"><option value="0">YZ (X=0)</option><option value="1">ZX (Y=0)</option><option value="2">XY (Z=0)</option><option value="3">自定义法向</option></select></label><button id="opMirror">镜像</button></div>
+            <div class="row"><label>自定义方向 <input id="inRotDir" value="0 0 1" class="wide"></label></div>
+            <div class="row"><label>中心 / 过点 <input id="inCenter" value="0 0 0" class="wide"></label></div>
+            <p class="hint">旋转轴、缩放中心、镜像平面都过“中心 / 过点”。几何不随拓扑移动，被移动实体的几何关联会清除。</p>
+          </fieldset>
+        </div>
+      </section>
+
+      <section data-panel="assoc" hidden>
+        <div class="task" data-task="manual" data-title="手动关联">
+          <fieldset><legend>关联</legend>
+            <div class="row"><label><input type="checkbox" id="ckMove" checked>同时把顶点移到几何上</label></div>
+            <div class="row"><button id="opAssoc" class="primary">所选拓扑 → 所选几何</button><button id="opUnassoc">取消关联</button></div>
+            <p class="hint">顶点→点/线/面，边→线/面，块面→面。先选拓扑实体，再在“选择”面板里打开几何类型选 1 个几何实体。</p>
+          </fieldset>
+        </div>
+        <div class="task" data-task="auto" data-title="自动关联" hidden>
+          <fieldset><legend>参数</legend>
+            <div class="row"><label>容差 <input id="inAssocTol" value=""></label></div>
+          </fieldset>
+          <fieldset><legend>执行</legend>
+            <div class="row"><button id="opAutoV">顶点 → 最近几何</button></div>
+            <div class="row"><button id="opAutoE">边 → 线/面 (按端点关联)</button></div>
+            <div class="row"><button id="opAutoF">面 → 面 (按边关联)</button></div>
+            <div class="row"><button id="opAutoAll" class="primary">一键：外表面全部自动关联</button></div>
+            <p class="hint">不选实体时作用于全部外表面实体。</p>
+          </fieldset>
+        </div>
+        <fieldset class="always"><legend>颜色</legend>
+          <p class="legend"><i style="background:#e03131"></i>关联到点 <i style="background:#2f9e44"></i>关联到线 <i style="background:#1098ad"></i>关联到面 <i style="background:#364fc7"></i>未关联</p>
+        </fieldset>
+      </section>
+
+      <section data-panel="disc" hidden>
+        <div class="task" data-task="count" data-title="段数">
+          <fieldset><legend>段数</legend>
+            <div class="row"><label>默认段数 <input id="inDefN" value="10"></label><button id="opDefN">应用</button></div>
+            <div class="row"><label>所选边段数 <input id="inEdgeN" value="10"></label><button id="opEdgeN">应用</button></div>
+            <p class="hint">段数自动传播到同一层的所有平行边。</p>
+          </fieldset>
+          <fieldset><legend>按尺寸</legend>
+            <div class="row"><label>单元尺寸 <input id="inSize" value=""></label><button id="opSize">按尺寸设段数</button></div>
+          </fieldset>
+        </div>
+        <div class="task" data-task="law" data-title="节点分布律" hidden>
+          <fieldset><legend>分布</legend>
+            <div class="row"><label>类型 <select id="inLaw">
+              <option value="uni">均匀</option><option value="geo">等比</option><option value="bigeo">双向等比</option>
+              <option value="hyp">双曲 (首末长度)</option><option value="beta">Beta 壁面加密</option></select></label></div>
+            <div class="row"><label>公比 <input id="inLawR" value="1.2"></label><label>末端公比 <input id="inLawR2" value="1.2"></label></div>
+            <div class="row"><label>首长 <input id="inLawS1" value="0.01"></label><label>末长 <input id="inLawS2" value="0.01"></label></div>
+            <div class="row"><label>Beta <input id="inLawB" value="1.05"></label><label><input type="checkbox" id="ckLawPar" checked>平行边同步</label></div>
+            <div class="row"><button id="opLaw" class="primary">应用到所选边</button><button id="opLawRev">反向</button></div>
+            <p class="hint">分布从点边时离得近的那个端点起算；在模型管理器里勾选“边节点”可直接看到效果。</p>
+          </fieldset>
+        </div>
+      </section>
+
+      <section data-panel="mesh" hidden>
+        <div class="task" data-task="generate" data-title="生成网格">
+          <fieldset><legend>生成</legend>
+            <div class="row"><button id="opMesh" class="primary">生成六面体网格</button><button id="opMeshClear">清除</button></div>
+            <p class="hint">选中块则只划分所选块。算法同 Magix3D：边按曲线参数布点 → 面超限插值后投影 → 块三维超限插值。</p>
+          </fieldset>
+          <fieldset><legend>光顺</legend>
+            <div class="row"><label>迭代 <input id="inSmooth" value="5"></label><button id="opSmooth">拉普拉斯光顺</button></div>
+          </fieldset>
+        </div>
+        <div class="task" data-task="quality" data-title="质量 (缩放雅可比) 与贴面误差" hidden>
+          <fieldset><legend>统计</legend>
+            <pre id="qualText">尚未生成网格</pre>
+            <div id="qualHist"></div>
+          </fieldset>
+          <fieldset><legend>显示</legend>
+            <div class="row"><label>着色 <select id="inColor"><option value="q">质量</option><option value="b">块</option><option value="n">单色</option></select></label></div>
+            <div class="row"><label>只显示质量 &lt; <input id="inQThr" value="1"></label><button id="opQThr">应用</button></div>
+          </fieldset>
+        </div>
+        <div class="task" data-task="clip" data-title="剖切查看" hidden>
+          <fieldset><legend>剖切</legend>
+            <div class="row"><label>轴 <select id="inClipAxis"><option value="-1">关</option><option value="0">X</option><option value="1">Y</option><option value="2">Z</option></select></label><input type="range" id="inClip" min="0" max="1" step="0.01" value="0.5"></div>
+          </fieldset>
+        </div>
+      </section>
+
+      <section data-panel="export" hidden>
+        <div class="task" data-task="bdf" data-title="Nastran BDF / VTK">
+          <fieldset><legend>材料</legend>
+            <div class="row"><label>E <input id="inE" value="2.1+5"></label><label>ν <input id="inNu" value="0.3"></label><label>ρ <input id="inRho" value="7.85-9"></label></div>
+          </fieldset>
+          <fieldset><legend>导出</legend>
+            <div class="row"><button id="opBDF" class="primary">导出 BDF</button><button id="opVTK">导出 VTK</button></div>
+            <p class="hint">GRID* 大字段 + CHEXA；每个分组一个 PSOLID。退化块的单元导出为 CPENTA / CPYRAM，二维面导出为 CQUAD4 + PSHELL，其余分组导出为 SET1。</p>
+          </fieldset>
+        </div>
+        <div class="task" data-task="cfd" data-title="流体网格（Fluent MSH / CGNS）" hidden>
+          <fieldset><legend>参数</legend>
+            <div class="row"><label>缩放系数 <input id="inCfdScale" value="1" title="坐标乘以该系数后写出；模型单位是 mm 而求解器按 m 读取时填 0.001"></label></div>
+          </fieldset>
+          <fieldset><legend>导出</legend>
+            <div class="row"><button id="opMSH" class="primary">导出 MSH</button><button id="opCGNS">导出 CGNS</button></div>
+            <p class="hint">边界区取自块面的分组（“分块”页：选中面，填组名，设为该组），组名含 inlet / outlet / sym 的分别导出为速度进口 / 压力出口 / 对称面，其余和未分组的外表面都是壁面，类型可以在 Fluent 里再改。块的第一个组是单元区。MSH 是 Fluent 的 ASCII 网格（File → Read → Mesh），CGNS 是 ADF 格式的非结构网格（File → Import → CGNS → Mesh）。独立的二维面不导出。</p>
+          </fieldset>
+        </div>
+        <div class="task" data-task="session" data-title="会话" hidden>
+          <fieldset><legend>会话文件</legend>
+            <div class="row"><button id="opSave" class="primary">保存会话 (.json)</button><button id="opOpen">打开会话</button></div>
+            <p class="hint">会话内含原始几何文件和全部分块、关联、离散设置。</p>
+          </fieldset>
+        </div>
+      </section>
+
+      <section data-panel="script" hidden>
+        <div class="task" data-task="editor" data-title="脚本">
+          <fieldset><legend>编辑</legend>
+            <div class="row"><label>示例 <select id="selScript"><option value="">选择…</option></select></label><button id="btnScriptOpen">打开…</button><button id="btnScriptSave">保存</button></div>
+            <textarea id="scriptText" spellcheck="false" placeholder="JavaScript 脚本，例如：&#10;bh.reset();&#10;await bh.importStep('bh_hollow_box.step');&#10;const b = bh.blockOnSolid('V0');"></textarea>
+            <div class="row"><button id="btnScriptRun" class="primary" title="Ctrl+Enter">运行脚本</button><button id="btnScriptApi">接口列表</button></div>
+          </fieldset>
+          <fieldset><legend>输出</legend>
+            <pre id="scriptOut"></pre>
+          </fieldset>
+        </div>
+        <div class="task" data-task="record" data-title="操作录制" hidden>
+          <fieldset><legend>录制的脚本</legend>
+            <p class="hint">界面上的每一步操作都记成一行脚本，可以直接回放。导入的文件按文件名引用：示例模型和本次打开程序后导入过的文件可用。</p>
+            <textarea id="scriptRec" readonly spellcheck="false"></textarea>
+            <div class="row"><button id="btnRecCopy">复制到编辑器</button><button id="btnRecSave">保存</button><button id="btnRecClear">清空</button></div>
+          </fieldset>
+        </div>
+      </section>
+
+          </div>
+        </div>
+
+        <div id="filters" class="fpanel">
+          <div class="fhead"><span class="grip"></span><b>选择</b><span class="grow"></span><button id="btnFiltMin" title="折叠">–</button></div>
+          <div class="fbody">
+            <fieldset><legend>拓扑</legend>
+              <div class="fbtns">
+                <button data-f="tv" class="on" title="块顶点 (1)">顶点</button>
+                <button data-f="te" class="on" title="块边 (2)">边</button>
+                <button data-f="tf" class="on" title="块面 (3)">块面</button>
+                <button data-f="tb" title="块 (4)">块</button>
+              </div>
+            </fieldset>
+            <fieldset><legend>几何</legend>
+              <div class="fbtns">
+                <button data-f="gp" title="几何点 (5)">几何点</button>
+                <button data-f="gc" title="几何线 (6)">几何线</button>
+                <button data-f="gs" title="几何面 (7)">几何面</button>
+                <button data-f="gv" title="几何体 (8)">几何体</button>
+              </div>
+            </fieldset>
+            <p class="hint">单击加入 / 移出选择，点空白处或 Esc 清空；数字键 1–8 切换类型。</p>
+          </div>
+        </div>
       </div>
+
       <div id="playbar" hidden>
         <div class="pbrow">
           <b>步骤回放</b>
@@ -249,28 +485,19 @@
         </div>
         <div class="pbrow"><span id="pbInfo"></span><code id="pbLine"></code></div>
       </div>
-      <div id="status"></div>
+      <canvas id="triad" width="96" height="96"></canvas>
       <div id="drop">松开以导入几何文件</div>
     </div>
-
-    <aside id="right">
-      <h4>已选 <span id="selCount"></span></h4>
-      <div id="selList"></div>
-      <h4>信息</h4>
-      <pre id="info">未选择</pre>
-      <h4>块列表</h4>
-      <div id="blockList"></div>
-      <h4>操作记录</h4>
-      <div id="log"></div>
-    </aside>
   </div>
+  <footer id="statusbar"><span id="status"></span><span class="grow"></span><span id="stCounts"></span></footer>
 </div>
 <div id="help" hidden>
   <div class="box">
     <h3>操作说明</h3>
-    <p><b>视图</b>：左键拖动旋转，右键或 Shift+左键拖动平移，滚轮缩放。</p>
-    <p><b>选择</b>：单击实体加入/移出选择，点空白处或 Esc 清空。视图上方的过滤器决定能选中哪类实体（数字键 1–8 切换）。</p>
-    <p><b>流程</b>：导入几何 → 在几何体上建块 → 切分 / O 型切分 / 删除块，让块结构贴合形状 → 把顶点、边、面关联到几何 → 设置段数与分布 → 生成网格 → 检查质量 → 导出 BDF。</p>
+    <p><b>视图</b>：左键拖动旋转，右键或 Shift+左键拖动平移，滚轮缩放。视图左边的竖排按钮切换视角。</p>
+    <p><b>选择</b>：单击实体加入/移出选择，点空白处或 Esc 清空。“选择”面板决定能选中哪类实体（数字键 1–8 切换）。</p>
+    <p><b>操作</b>：上方的页签对应流程的各个阶段，点功能区的图标在视图左上角打开对应的操作面板。</p>
+    <p><b>流程</b>：导入几何 → 在几何体上建块 → 切分 / O 型切分 / 删除块，让块结构贴合形状 → 把顶点、边、面关联到几何 → 设置段数与分布 → 生成网格 → 检查质量 → 导出。</p>
     <p><b>共形</b>：所有块共用顶点，切分会贯穿整层块，段数按层自动保持一致。</p>
     <p><b>脚本</b>：“脚本”页可以写 JavaScript 脚本驱动全部操作（接口见“接口列表”），界面操作会自动录制成脚本。</p>
     <p><b>步骤回放</b>：每执行一步操作或一条脚本命令都会存一份快照。视图下方的回放条可以逐步查看块结构是怎么一步步切出来的，橙色标出这一步新增或改动的边、顶点和面。</p>
