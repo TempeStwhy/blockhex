@@ -330,6 +330,11 @@
             <div class="row"><button id="opAssoc" class="primary">所选拓扑 → 所选几何</button><button id="opUnassoc">取消关联</button></div>
             <p class="hint">顶点→点/线/面，边→线/面，块面→面。先选拓扑实体，再在“选择”面板里打开几何类型选 1 个几何实体。</p>
           </fieldset>
+          <fieldset><legend>边的形状</legend>
+            <div class="row"><label><input type="checkbox" id="ckShapePar">平行边同步</label></div>
+            <div class="row"><button id="opEdgeSmooth">所选边光顺</button><button id="opEdgeChord">恢复默认</button></div>
+            <p class="hint">关联到几何面的边默认是两端连线投到面上。光顺：边沿面走一条光顺线，在顶点处和同一条线上的邻边切向连续，转角大也不会塌。没有关联的边设成光顺后，跟随同一个四边形面对边的光顺边（O 型内圈跟着壁面弯）。</p>
+          </fieldset>
         </div>
         <div class="task" data-task="auto" data-title="自动关联" hidden>
           <fieldset><legend>参数</legend>

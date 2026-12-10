@@ -164,7 +164,7 @@
         const pa = model.vp(a), pb = model.vp(b);
         let ts = BH.lawParams(law, n, law && law.type === 'hyp' ? model.edgeLength(k) : 0);
         if (law && law.from === b) ts = ts.map(t => 1 - t).reverse();
-        const pts = model.edgeShape(pa, pb, st.eA[k], ts.slice(1, n));
+        const pts = model.edgePoints(a, b, ts.slice(1, n));
         const ids = [getV(a)];
         for (const p of pts) ids.push(addNode(p));
         ids.push(getV(b));
