@@ -440,6 +440,7 @@
             <div class="row"><label>示例 <select id="selScript"><option value="">选择…</option></select></label><button id="btnScriptOpen">打开…</button><button id="btnScriptSave">保存</button></div>
             <textarea id="scriptText" spellcheck="false" placeholder="JavaScript 脚本，例如：&#10;bh.reset();&#10;await bh.importStep('bh_hollow_box.step');&#10;const b = bh.blockOnSolid('V0');"></textarea>
             <div class="row"><button id="btnScriptRun" class="primary" title="Ctrl+Enter">运行脚本</button><button id="btnScriptApi">接口列表</button></div>
+            <div class="row"><label title="运行时每显示一步至少停留这么久，方便看清每一步改了什么；脚本总用时相应变长">每步停留 <select id="selStepDwell"><option value="0" selected>不停留</option><option value="100">100 ms</option><option value="200">200 ms</option><option value="500">500 ms</option></select></label></div>
           </fieldset>
           <fieldset><legend>输出</legend>
             <pre id="scriptOut"></pre>

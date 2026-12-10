@@ -616,6 +616,11 @@
     ok('小网格照旧一次完成', A.OPS.opMesh() === true && !A.busy && m.mesh.ne === 2000, lastLog());
     const d1 = A.api.surfaceDeviation(), t1 = performance.now(), d2 = A.api.surfaceDeviation();
     ok('同一网格的距离只算一次', JSON.stringify(d1) === JSON.stringify(d2) && d1 !== d2 && d1.nodes === 484, JSON.stringify(d2) + ' ' + (performance.now() - t1).toFixed(1) + ' ms');
+    // 6 optional dwell: every shown step stays for at least the chosen time
+    const lap = async ms => { gid('selStepDwell').value = String(ms); const t = performance.now(); const r = await A.runScript(['bh.reset();', 'bh.block([0, 0, 0], [1, 1, 1]);', 'bh.setDefaultN(3);', 'bh.mesh();'].join(String.fromCharCode(10))); return [r, performance.now() - t, +/逐步显示 ([\d.]+) s/.exec(lastLog())[1]]; };
+    const l0 = await lap(0), l1 = await lap(100), l2 = await lap(200);
+    gid('selStepDwell').value = '0';
+    ok('每步停留 100 / 200 ms：4 步的脚本相应变长，结果不变', l0[0] && l1[0] && l2[0] && l1[2] >= 0.35 && l1[2] < 0.8 && l2[2] >= 0.7 && l2[2] < 1.4 && l0[2] < 0.35 && m.mesh.ne === 27, '逐步显示 ' + [l0, l1, l2].map(l => l[2].toFixed(2)).join(' / ') + ' s');
     mo2.disconnect();
     mo.disconnect(); counting = false;
   };

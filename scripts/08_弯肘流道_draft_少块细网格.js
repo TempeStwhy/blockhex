@@ -12,12 +12,12 @@
 // 线上的邻边可以定方向）。截面特征线上的圈沿特征线走，端口平面上的边和 O 型的径向边是直的，这些边没有形状可选。
 // 截面 4 个角点：圆截面放在 45° 处；压扁的截面（弯肘之后的扩散段）照 ICEM 的分块，靠弯肘内侧（上面）的两个角点往中间收，
 // 两点间距是下面两个角点的 TOP 倍，落在截面顶部的弧上；弯肘里加的截面在两端之间线性过渡。
-// 参数：SIZE 网格尺寸；MINGAP 截面线离上一条保留的截面线不到这个距离就跳过；LAYERS / GROW 贴壁层数和等比；
+// 参数：SIZE 网格尺寸；MINGAP 截面线离上一条保留的截面线不到这个距离就跳过；LAYERS / GROW 贴壁层数和等比；OGRID O 型内块角点的比例（0.75：按 10 层、等比 1.2，贴壁最外一层的厚度和内块的网格尺寸相当）；
 //       TOP 压扁截面上面两个角点的间距比（1 = 和下面一样）；FLAT 宽高比超过它才算压扁；
 //       SHAPE 壁面上沿流向的块边的形状：'smooth' | 'section' | 'chord'；RING 弯肘里加出来的截面圈的形状：'chord' | 'section'
 bh.reset();
 await bh.importStep('draft.STEP', { deflection: 0.0001 });
-const SIZE = 16, MINGAP = 100, MAXTURN = 20, LAYERS = 10, GROW = 1.2, OGRID = 0.6, TOP = 0.5, FLAT = 1.1, SHAPE = 'smooth', RING = 'chord';
+const SIZE = 16, MINGAP = 100, MAXTURN = 20, LAYERS = 10, GROW = 1.2, OGRID = 0.75, TOP = 0.5, FLAT = 1.1, SHAPE = 'smooth', RING = 'chord';
 const q = Math.SQRT1_2, U = [1, 0, 0];
 const mid = (a, b) => V.lerp(a, b, 0.5);
 
