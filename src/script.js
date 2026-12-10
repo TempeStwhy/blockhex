@@ -12,7 +12,7 @@
     '  bh.vertices(f) bh.edges(f) bh.faces(f) bh.boundaryFaces(f) bh.blocks(f)   f(中心点, 信息) 返回 true 的实体',
     '  bh.surfaces({type:"cyl",axis:"z",r:0.2}) bh.curves({type:"circle",closed:true}) bh.points() bh.solids()',
     '  bh.surfaceAt(p) bh.curveAt(p) bh.pointAt(p) bh.surfaceInfo(S) bh.curveInfo(C) bh.closestOn(S或C,p) → {p,d} bh.curvePoint(C,s)',
-    '  bh.pos(N) bh.center(实体) bh.bbox(V?) bh.assoc(实体) bh.describe() bh.counts()',
+    '  bh.pos(N) bh.center(实体) bh.bbox(V?) bh.assoc(实体) bh.edgeLength(E) bh.describe() bh.counts()',
     '【几何】 await bh.importStep(文件名,{deflection}) bh.reset() bh.clearGeometry()',
     '         bh.joinSurfaces([S]) bh.joinCurves([C])   把碎面 / 首尾相连的碎线合并成一个几何面 / 线，返回新名字',
     '【建块】 bh.blockOnSolid(V?,{mode:"box|structured|ogrid",ratio,n}) bh.block(min,max,组名?) bh.blockFromVertices([8个N]) bh.extrude(F,距离,层数)',
@@ -34,8 +34,12 @@
     '                 section 过两端、包含 normal 方向（默认取弦中点处的面法向）的平面和几何面的交线。',
     '                 没有关联的边跟随同一个四边形面对边的同形状曲面边（O 型内圈跟着壁面弯）；parallel 连同平行边一起设。',
     '                 每种形状只用它自己的算法：算不出来就报错，不会换成别的形状',
+    '         bh.setEdgeShape([E],"ortho",{from:N或[N],depth,normal?})   壁面正交（Magix3D 的 orthogonalité à la paroi）：没有关联或关联到几何面的边，',
+    '                 从贴壁的顶点 from 沿壁面法向直走 depth，再用二次 Bezier 曲线接到另一端。法向默认取 from 所关联几何面在该点的法向，',
+    '                 from 没有关联到几何面时要用 normal 给出',
     '【离散】 bh.setDefaultN(n) bh.setN([E],n) bh.setSize(尺寸,[E]?)',
     '         bh.setLaw([E],{type:"uni|geo|bigeo|hyp|beta",r,r2,s1,s2,beta},{parallel:true,from:N}) bh.reverseLaw([E])',
+    '         等比 geo 给 r 是固定公比；给 s1 是固定首长（公比由每条边的长度和段数算出，超出 0.25 ~ 4 报错）',
     '【网格】 bh.mesh([B]?) bh.smooth(迭代) bh.clearMesh() bh.meshStats() bh.surfaceDeviation()',
     '【导出】 bh.exportBDF(文件名,{E,nu,rho}) bh.exportVTK(文件名)',
     '         bh.exportMSH(文件名,{scale,bc:{组名:"wall|velocity-inlet|pressure-inlet|mass-flow-inlet|pressure-outlet|outflow|symmetry"}}) bh.exportCGNS(文件名,{scale,bc})',
@@ -302,6 +306,8 @@
       return [eName(k), d];
     }), p, '边');
     bh.faceAt = p => nearest([...model.derive().faces.keys()].map(k => [fName(k), V.dist(fCenter(k), p)]), p, '块面');
+    // length of an edge along its actual shape (the length the laws with an imposed first length work on)
+    bh.edgeLength = x => model.edgeLength(eKey(x));
     bh.edgeBetween = (a, b) => { const k = ekey(vId(a), vId(b)); if (!model.derive().edges.has(k)) throw new Error('这两个顶点之间没有边：' + a + ' ' + b); return eName(k); };
     bh.blockAt = p => nearest(Object.keys(model.st.blocks).map(id => [bName(id), V.dist(bCenter(id), p)]), p, '块');
     bh.vertices = f => Object.keys(model.st.verts).filter(id => !f || f(vp(id).slice(), { name: vName(id), assoc: bh.assoc(vName(id)) })).map(vName);
@@ -634,7 +640,9 @@
     def('setEdgeShape', (es, mode, opts) => {
       const e = list(es).map(eKey);
       if (!e.length) throw new Error('请先选择边');
-      const r = model.setEdgeShape(e, mode, { parallel: !!(opts && opts.parallel), normal: opts && opts.normal });
+      opts = opts || {};
+      const from = opts.from == null ? undefined : Array.isArray(opts.from) ? opts.from.map(vId) : vId(opts.from);
+      const r = model.setEdgeShape(e, mode, { parallel: !!opts.parallel, normal: opts.normal, from, depth: opts.depth });
       return { set: r.set, skipped: r.skipped.map(eName) };
     });
 
@@ -651,6 +659,7 @@
       if (!e.length) throw new Error('请先选择边');
       if (!['uni', 'geo', 'bigeo', 'hyp', 'beta'].includes(law.type)) throw new Error('未知分布律 ' + law.type);
       if (law.type === 'beta' && !(law.beta > 1)) throw new Error('Beta 必须大于 1');
+      if (law.type === 'geo' && law.s1 != null && !(law.s1 > 0)) throw new Error('首长必须大于 0');
       const from = Array.isArray(opts.from) ? opts.from : e.map(() => opts.from);
       oneStep(() => e.forEach((k, i) => model.setEdgeLaw([k], law, opts.parallel !== false, from[i] != null ? vId(from[i]) : parseKey(k)[0])));
     });

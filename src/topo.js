@@ -19,10 +19,10 @@
   const loopOf = l4 => l4.filter((v, i) => v !== l4[(i + 3) % 4]);
   const fkey4 = l4 => fkey(loopOf(l4));
   BH.ekey = ekey; BH.fkey = fkey; BH.parseKey = parseKey;
-  BH.EDGE_SHAPES = { chord: '弦投影', smooth: '沿面光顺', section: '平面交线' };
+  BH.EDGE_SHAPES = { chord: '弦投影', smooth: '沿面光顺', section: '平面交线', ortho: '壁面正交' };
 
   function emptyState() {
-    return { verts: {}, blocks: {}, eN: {}, eLaw: {}, eA: {}, fA: {}, nv: 1, nb: 1, defN: 10, f2: {}, fe: {}, nf: 1, grp: {}, chain: {}, tile: {}, eShape: {}, eNrm: {} };
+    return { verts: {}, blocks: {}, eN: {}, eLaw: {}, eA: {}, fA: {}, nv: 1, nb: 1, defN: 10, f2: {}, fe: {}, nf: 1, grp: {}, chain: {}, tile: {}, eShape: {}, eNrm: {}, eOrt: {} };
   }
   BH.emptyState = emptyState;
 
@@ -168,7 +168,7 @@
       for (const k in st.chain || {}) if (!D.lE.has(k)) { delete st.chain[k]; stale = true; }
       if (stale) { this._d = null; D = this.derive(); }
       for (const id in st.verts) if (!D.used.has(+id) && !st.verts[id].free) delete st.verts[id];
-      for (const m of [st.eN, st.eLaw, st.eA, st.eShape || {}, st.eNrm || {}]) for (const k in m) if (!D.edges.has(k)) delete m[k];
+      for (const m of [st.eN, st.eLaw, st.eA, st.eShape || {}, st.eNrm || {}, st.eOrt || {}]) for (const k in m) if (!D.edges.has(k)) delete m[k];
       for (const k in st.fA) if (!D.faces.has(k)) delete st.fA[k];
       for (const n in st.grp || {}) {
         const g = st.grp[n];
@@ -452,6 +452,7 @@
       const st = this.st, k = ekey(x, y), mode = st.eShape && st.eShape[k], px = this.vp(x), py = this.vp(y), a = st.eA[k];
       if (!mode) return this.edgeShape(px, py, a, ts, approx);
       try {
+        if (mode === 'ortho') return this._ortho(x, y, k, a, ts, approx);
         if (!a) {
           // linked shape: the bulge of the reference edge over its chord, turned and scaled from that chord onto this one
           const ref = this._link(x, y);
@@ -478,6 +479,44 @@
         throw err;
       }
     }
+    // 'ortho' (Magix3D: discretisation orthogonale a la paroi, CoEdge::getPoints + courbeDiscretisation): the edge leaves
+    // its vertex `from` along the wall normal, straight over the length `depth` (Magix3D counts that part in layers; a
+    // shape here does not depend on the discretisation, so it is a length), then joins the other end with the Bezier
+    // curve of Magix3D: control points p1 (end of the straight part), p2 = p1 + (p0 + n * chord - p1) / 3, p3 (other end).
+    // For an edge with no association, or associated with a surface (the points are then put back on it, as Magix3D does).
+    // The normal is the one given with the shape, else the normal of the surface the vertex `from` is associated with.
+    _ortho(x, y, k, a, ts, approx) {
+      const st = this.st, o = st.eOrt && st.eOrt[k];
+      if (!o || (o.from !== x && o.from !== y)) throw new Error('没有记录它从哪个顶点出发');
+      if (a && a.t !== 'S') throw new Error('壁面正交只用于没有关联或关联到几何面的边，这条边关联的是几何' + (a.t === 'C' ? '线' : '点'));
+      const p0 = this.vp(o.from), pN = this.vp(o.from === x ? y : x), L = V.dist(p0, pN);
+      let n = o.n;
+      if (!n) {
+        const va = st.verts[o.from].a;
+        if (!va || va.t !== 'S') throw new Error('起点 N' + o.from + ' 没有关联到几何面，取不到壁面法向（请用 normal 给出方向）');
+        const s = this.geom.surfaces[va.id], c = BH.surfClosest(s, p0), t = s.tri, q = c.t * 9;
+        if (c.t < 0) throw new Error('几何面没有三角片，取不到法向');
+        n = V.cross([t[q + 3] - t[q], t[q + 4] - t[q + 1], t[q + 5] - t[q + 2]], [t[q + 6] - t[q], t[q + 7] - t[q + 1], t[q + 8] - t[q + 2]]);
+        if (!(V.len(n) > 0)) throw new Error('起点处的几何面法向取不到（退化三角片）');
+        n = V.norm(n);
+      }
+      if (V.dot(n, V.sub(pN, p0)) < 0) n = V.mul(n, -1);
+      if (!(o.depth < L)) throw new Error('正交段长度 ' + o.depth + ' 不小于两端的距离 ' + (+L.toPrecision(4)));
+      const p1 = V.add(p0, V.mul(n, o.depth)), p2 = V.add(p1, V.mul(n, (L - o.depth) / 3)), M = 128, poly = [p0, p1], cum = [0, o.depth];
+      for (let i = 1; i <= M; i++) {
+        const t = i / M, w = 1 - t;
+        poly.push([0, 1, 2].map(q => w * w * p1[q] + 2 * w * t * p2[q] + t * t * pN[q]));
+        cum.push(cum[i] + V.dist(poly[i], poly[i + 1]));
+      }
+      const m = poly.length - 1, tot = cum[m], s = a ? this.geom.surfaces[a.id] : null;
+      return ts.map(t0 => {
+        const target = (o.from === x ? t0 : 1 - t0) * tot;
+        let lo = 0, hi = m;
+        while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cum[mid] <= target) lo = mid; else hi = mid; }
+        const p = V.lerp(poly[lo], poly[hi], (target - cum[lo]) / (cum[hi] - cum[lo]));
+        return s ? BH.surfProject(s, p, approx) : p;
+      });
+    }
     // an edge with a shape but no association follows the surface edge of the same shape on the opposite side of one
     // of its quadrangular faces (the inner edges of an O-grid follow the wall): returns that edge as
     // [vertex facing x, vertex facing y], null when there is none
@@ -502,7 +541,7 @@
       const r = D.link.get(k);
       return r && (x < y ? r : [r[1], r[0]]);
     }
-    // mode: 'chord' (Magix3D, the default) | 'smooth' | 'section'. opts.parallel: also the topologically parallel edges
+    // mode: 'chord' (Magix3D, the default) | 'smooth' | 'section' | 'ortho' (opts.from, opts.depth, opts.normal: see _ortho). opts.parallel: also the topologically parallel edges
     // (same sheet), which is how the inner edges of an O-grid get to follow the wall; opts.normal: for 'section', the
     // direction that defines the cutting plane with the two ends (default: the surface normal at the middle of the chord).
     // An edge named in keys that cannot take the shape, or whose shape cannot be computed, refuses the whole command.
@@ -520,9 +559,9 @@
     }
     setEdgeShape(keys, mode, opts) {
       opts = opts || {};
-      if (!BH.EDGE_SHAPES[mode]) throw new Error('边的形状只能是 chord（弦投影）、smooth（沿面光顺）或 section（平面交线）');
+      if (!BH.EDGE_SHAPES[mode]) throw new Error('边的形状只能是 chord（弦投影）、smooth（沿面光顺）、section（平面交线）或 ortho（壁面正交）');
       const nrm = opts.normal;
-      if (nrm != null && (mode !== 'section' || !Array.isArray(nrm) || nrm.length !== 3 || !nrm.every(Number.isFinite) || !(V.len(nrm) > 0))) throw new Error('normal 只用于 section，要写成非零向量 [x,y,z]');
+      if (nrm != null && ((mode !== 'section' && mode !== 'ortho') || !Array.isArray(nrm) || nrm.length !== 3 || !nrm.every(Number.isFinite) || !(V.len(nrm) > 0))) throw new Error('normal 只用于 section 和 ortho，要写成非零向量 [x,y,z]');
       const D = this.derive(), given = new Set(keys), st = this.st, name = k => 'E' + k.replace('_', '-');
       const all = opts.parallel ? [...new Set(keys.flatMap(k => D.classes.get(D.edges.get(k).cls)))] : [...given];
       const skipped = [], before = this._shapeErrors(), touched = new Set(all);
@@ -536,9 +575,31 @@
           if (!before.has(k)) throw new Error('这样设置以后别的边就算不出来了：' + why);
         }
       };
+      if (mode === 'ortho') {
+        if (opts.parallel) throw new Error('壁面正交要逐条边指定起点，不能连同平行边一起设');
+        if (!(opts.depth > 0)) throw new Error('壁面正交要给出正交段的长度 depth（> 0）');
+        const from = Array.isArray(opts.from) ? opts.from : keys.map(() => opts.from);
+        keys.forEach((k, i) => { if (!parseKey(k).includes(from[i])) throw new Error('边 ' + name(k) + ' 要用 from 指定从哪一端（贴壁的那个顶点）出发'); });
+        this.commit('设置边形状', () => {
+          if (!st.eShape) st.eShape = {};
+          if (!st.eNrm) st.eNrm = {};
+          if (!st.eOrt) st.eOrt = {};
+          keys.forEach((k, i) => {
+            const a = st.eA[k];
+            if (a && a.t !== 'S') throw new Error('边 ' + name(k) + ' 不能设成壁面正交：它关联的是几何' + (a.t === 'C' ? '线' : '点'));
+            st.eShape[k] = 'ortho'; delete st.eNrm[k];
+            st.eOrt[k] = { from: from[i], depth: opts.depth, n: nrm ? V.norm(nrm) : null };
+            n++;
+          });
+          check();
+        });
+        return { set: n, skipped };
+      }
       this.commit('设置边形状', () => {
         if (!st.eShape) st.eShape = {};
         if (!st.eNrm) st.eNrm = {};
+        if (!st.eOrt) st.eOrt = {};
+        for (const k of all) delete st.eOrt[k];
         if (mode === 'chord') { for (const k of all) { if (st.eShape[k]) n++; delete st.eShape[k]; delete st.eNrm[k]; } check(); return; }
         const refuse = (k, why) => { if (given.has(k)) throw new Error('边 ' + name(k) + ' 不能设成' + BH.EDGE_SHAPES[mode] + '：' + why); skipped.push(k); };
         // the surface edges first, the edges that follow them after
@@ -551,7 +612,7 @@
         for (const k of rest) {
           const a = st.eA[k], [x, y] = parseKey(k);
           if (a) { refuse(k, '它关联的是几何' + (a.t === 'C' ? '线' : '点') + '，形状只对关联到几何面的边有效'); continue; }
-          const old = st.eShape[k];
+          const old = st.eShape[k] === 'ortho' ? null : st.eShape[k];
           st.eShape[k] = mode; delete st.eNrm[k];
           if (this._link(x, y)) { n++; continue; }
           if (old) st.eShape[k] = old; else delete st.eShape[k];
@@ -747,7 +808,11 @@
           const n = this.N(k), n1 = n >= 2 ? Math.min(n - 1, Math.max(1, Math.round(n * t))) : 1;
           st.eN[ekey(f, m)] = n1; st.eN[ekey(m, to)] = Math.max(1, n - n1);
           if (st.eA[k]) { st.eA[ekey(f, m)] = Object.assign({}, st.eA[k]); st.eA[ekey(m, to)] = Object.assign({}, st.eA[k]); }
-          if (st.eShape && st.eShape[k]) { st.eShape[ekey(f, m)] = st.eShape[k]; st.eShape[ekey(m, to)] = st.eShape[k]; }
+          if (st.eShape && st.eShape[k] === 'ortho') {
+            // only the part that starts at the wall stays orthogonal to it
+            const o = st.eOrt[k], part = o.from === f ? ekey(f, m) : ekey(m, to);
+            st.eShape[part] = 'ortho'; st.eOrt[part] = Object.assign({}, o);
+          } else if (st.eShape && st.eShape[k]) { st.eShape[ekey(f, m)] = st.eShape[k]; st.eShape[ekey(m, to)] = st.eShape[k]; }
           if (st.eNrm && st.eNrm[k]) { st.eNrm[ekey(f, m)] = st.eNrm[k].slice(); st.eNrm[ekey(m, to)] = st.eNrm[k].slice(); }
           const law = st.eLaw[k];
           if (law) {
@@ -1080,7 +1145,7 @@
           delete mp[k];
         }
       };
-      rekey(st.eN, false); rekey(st.eLaw, false); rekey(st.eA, false); rekey(st.eShape || {}, false); rekey(st.eNrm || {}, false); rekey(st.fA, true); rekey(st.fe, false);
+      rekey(st.eN, false); rekey(st.eLaw, false); rekey(st.eA, false); rekey(st.eShape || {}, false); rekey(st.eNrm || {}, false); rekey(st.eOrt || {}, false); rekey(st.fA, true); rekey(st.fe, false);
       for (const k of Object.keys(st.chain || {})) {
         const [x, y] = parseKey(k), path = this._path(x, y).map(sub).filter((v, i, arr) => !i || v !== arr[i - 1]);
         delete st.chain[k];

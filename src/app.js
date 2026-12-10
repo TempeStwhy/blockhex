@@ -202,9 +202,11 @@
       vset.add(e.a); vset.add(e.b);
       if (show.en) {
         const n = model.N(k), law = st.eLaw[k];
-        let ts = BH.lawParams(law, n, law && law.type === 'hyp' && !bad ? model.edgeLength(k) : 0);
-        if (law && law.from === e.b) ts = ts.map(t => 1 - t).reverse();
-        if (n > 1 && !bad) np.push(...model.edgePoints(e.a, e.b, ts.slice(1, n), true));
+        // a law that cannot be satisfied on this edge shows no nodes here; meshing reports the error
+        let ts = null;
+        try { ts = BH.lawParams(law, n, BH.lawNeedsLength(law) && !bad ? model.edgeLength(k) : 0); } catch (err) { ts = null; }
+        if (ts && law && law.from === e.b) ts = ts.map(t => 1 - t).reverse();
+        if (ts && n > 1 && !bad) np.push(...model.edgePoints(e.a, e.b, ts.slice(1, n), true));
       }
     }
     if (ep.length) Gr.te.add(new THREE.LineSegments(bufGeo(ep, ec), M.te));
@@ -403,7 +405,7 @@
       const e = D.edges.get(s.id), law = st.eLaw[s.id];
       const sh = st.eShape && st.eShape[s.id], shErr = sh ? model.edgeDraw(s.id, 8).err : null;
       L.push(shErr ? '长度 算不出来' : '长度 ' + fmt(model.edgeLength(s.id)), '段数 ' + model.N(s.id) + '（同层 ' + D.classes.get(e.cls).length + ' 条边）',
-        '分布 ' + (law ? LAWNAME[law.type] + '，起点 N' + law.from : '均匀'), '关联 ' + assocStr(st.eA[s.id]), '形状 ' + (sh ? BH.EDGE_SHAPES[sh] + (st.eA[s.id] ? '' : '（跟随对边）') : st.eA[s.id] && st.eA[s.id].t === 'S' ? '弦投影（默认）' : '—') + (shErr ? '\n⚠ ' + shErr : ''), '所属块 ' + e.blocks.map(b => 'B' + b).join(' '));
+        '分布 ' + (law ? LAWNAME[law.type] + '，起点 N' + law.from : '均匀'), '关联 ' + assocStr(st.eA[s.id]), '形状 ' + (sh ? BH.EDGE_SHAPES[sh] + (sh === 'ortho' ? '（从 N' + st.eOrt[s.id].from + ' 出发，正交段 ' + st.eOrt[s.id].depth + '）' : st.eA[s.id] ? '' : '（跟随对边）') : st.eA[s.id] && st.eA[s.id].t === 'S' ? '弦投影（默认）' : '—') + (shErr ? '\n⚠ ' + shErr : ''), '所属块 ' + e.blocks.map(b => 'B' + b).join(' '));
     } else if (s.type === 'tf') {
       const f = D.faces.get(s.id);
       L.push('关联 ' + (st.fA[s.id] != null ? '几何面 S' + st.fA[s.id] : '无'), '所属块 ' + f.blocks.map(b => 'B' + b).join(' '), !f.blocks.length ? '二维面（不属于任何块）' : f.blocks.length === 1 ? '外表面' : '内部面');
@@ -842,6 +844,7 @@
     opLaw: () => run('设置分布律', () => {
       const es = sel.filter(s => s.type === 'te');
       const type = $('inLaw').value, law = { type };
+      if (type === 'geo1') { law.type = 'geo'; law.s1 = num('inLawS1'); }
       if (type === 'geo' || type === 'bigeo') law.r = num('inLawR');
       if (type === 'bigeo') law.r2 = num('inLawR2');
       if (type === 'hyp') { law.s1 = num('inLawS1'); law.s2 = num('inLawS2'); }

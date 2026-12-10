@@ -134,8 +134,9 @@
     ok('等比分布(平行边同步)', Object.keys(m.st.eLaw).length === 4, Object.keys(m.st.eLaw).length + ' 条边带分布律');
     const from0 = m.st.eLaw[edgesAlong(0)[0]].from; A.OPS.opLawRev();
     ok('分布反向', m.st.eLaw[edgesAlong(0)[0]].from !== from0);
-    for (const t of ['bigeo', 'hyp', 'beta', 'uni']) {
+    for (const t of ['geo1', 'bigeo', 'hyp', 'beta', 'uni']) {
       gid('inLaw').value = t; setv('inLawS1', 0.02); setv('inLawS2', 0.05); A.OPS.opLaw();
+      if (t === 'geo1') { const l = m.st.eLaw[edgesAlong(0)[0]]; ok('等比(首长)存成 geo + s1', l.type === 'geo' && l.s1 === 0.02 && l.r == null, JSON.stringify(l)); }
       if (t !== 'uni') { A.OPS.opMesh(); ok('分布律 ' + t + ' 网格', m.mesh && m.mesh.nneg === 0 && m.mesh.ne === 600); }
     }
     ok('恢复均匀', Object.keys(m.st.eLaw).length === 0);
