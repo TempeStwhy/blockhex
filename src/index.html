@@ -160,6 +160,10 @@
         <div class="row"><button id="opAutoF">面 → 面 (按边关联)</button></div>
         <div class="row"><button id="opAutoAll">一键：外表面全部自动关联</button></div>
         <p class="hint">不选实体时作用于全部外表面实体。</p>
+        <h4>边的形状</h4>
+        <div class="row"><label><input type="checkbox" id="ckShapePar">平行边同步</label></div>
+        <div class="row"><button id="opEdgeSmooth">所选边光顺</button><button id="opEdgeChord">恢复默认</button></div>
+        <p class="hint">关联到几何面的边默认是两端连线投到面上。光顺：边沿面走一条光顺线，在顶点处和同一条线上的邻边切向连续，转角大也不会塌。没有关联的边设成光顺后，跟随同一个四边形面对边的光顺边（O 型内圈跟着壁面弯）。</p>
         <h4>颜色</h4>
         <p class="legend"><i style="background:#e03131"></i>关联到点 <i style="background:#2f9e44"></i>关联到线 <i style="background:#1098ad"></i>关联到面 <i style="background:#364fc7"></i>未关联</p>
       </section>

@@ -169,7 +169,7 @@
         const n = model.N(k), law = st.eLaw[k];
         let ts = BH.lawParams(law, n, law && law.type === 'hyp' ? model.edgeLength(k) : 0);
         if (law && law.from === e.b) ts = ts.map(t => 1 - t).reverse();
-        if (n > 1) np.push(...model.edgeShape(st.verts[e.a].p, st.verts[e.b].p, a, ts.slice(1, n), true));
+        if (n > 1) np.push(...model.edgePoints(e.a, e.b, ts.slice(1, n), true));
       }
     }
     if (ep.length) Gr.te.add(new THREE.LineSegments(bufGeo(ep, ec), M.te));
@@ -366,7 +366,7 @@
     else if (s.type === 'te') {
       const e = D.edges.get(s.id), law = st.eLaw[s.id];
       L.push('长度 ' + fmt(model.edgeLength(s.id)), '段数 ' + model.N(s.id) + '（同层 ' + D.classes.get(e.cls).length + ' 条边）',
-        '分布 ' + (law ? LAWNAME[law.type] + '，起点 N' + law.from : '均匀'), '关联 ' + assocStr(st.eA[s.id]), '所属块 ' + e.blocks.map(b => 'B' + b).join(' '));
+        '分布 ' + (law ? LAWNAME[law.type] + '，起点 N' + law.from : '均匀'), '关联 ' + assocStr(st.eA[s.id]) + (st.eShape && st.eShape[s.id] === 'smooth' ? (st.eA[s.id] ? '（沿面光顺）' : model._link(e.a, e.b) ? '（跟随对边的光顺边）' : '') : ''), '所属块 ' + e.blocks.map(b => 'B' + b).join(' '));
     } else if (s.type === 'tf') {
       const f = D.faces.get(s.id);
       L.push('关联 ' + (st.fA[s.id] != null ? '几何面 S' + st.fA[s.id] : '无'), '所属块 ' + f.blocks.map(b => 'B' + b).join(' '), !f.blocks.length ? '二维面（不属于任何块）' : f.blocks.length === 1 ? '外表面' : '内部面');
@@ -460,7 +460,7 @@
     extrude: '拉伸面生成块', split: '沿边切分', splitAt: '沿边切分', ogrid: 'O 型切分', deleteBlocks: '删除块', mergeVertices: '合并顶点', glue: '粘合重合顶点',
     setGroup: '设置分组', moveVertex: '移动顶点', moveVertices: '移动一组顶点', setCoord: '修改顶点坐标', align: '对齐顶点', project: '顶点投影到几何', translate: '平移', rotate: '旋转',
     scale: '缩放', mirror: '镜像', associate: '关联几何', unassociate: '取消关联', autoAssocVertices: '顶点自动关联', autoAssocEdges: '边自动关联',
-    autoAssocFaces: '面自动关联', autoAssociate: '一键自动关联', setDefaultN: '默认段数', setN: '设置段数', setSize: '按尺寸设段数', setLaw: '设置分布律',
+    autoAssocFaces: '面自动关联', autoAssociate: '一键自动关联', setEdgeShape: '设置边形状', setDefaultN: '默认段数', setN: '设置段数', setSize: '按尺寸设段数', setLaw: '设置分布律',
     reverseLaw: '分布反向', fuseEdges: '合并边', fuseFaces: '合并面', insertHole: '插入孔', copyBlocks: '复制块', extractBlocks: '提取块', addToGroup: '加入分组',
     removeFromGroup: '移出分组', alignOnSurface: '对齐到几何面', splitEdgeOnly: '只切边', extendSplit: '延伸切分', fuseBlocks: '合并两个块', joinEdges: '接合边', unrefine: '反细化块',
     vertex: '创建顶点', edge: '创建边', face: '创建二维面', ogridFaces: '面 O 型切分', revolve: '旋转生成块', deleteEntities: '删除拓扑实体', mesh: '生成网格', smooth: '光顺', clearMesh: '清除网格', exportBDF: '导出 BDF', exportVTK: '导出 VTK', exportMSH: '导出 Fluent MSH', exportCGNS: '导出 CGNS', undo: '撤销', redo: '重做', session: '打开会话'
@@ -745,6 +745,8 @@
       api.associate(nv.concat(ne, nf), t, $('ckMove').checked);
       return nv.length + ' 顶点 / ' + ne.length + ' 边 / ' + nf.length + ' 面 → ' + ({ P: '几何点 ', C: '几何线 ', S: '几何面 ' }[t[0]]) + t;
     }),
+    opEdgeSmooth: () => run('边沿面光顺', () => { api.setEdgeShape(N('te'), 'smooth', { parallel: $('ckShapePar').checked }); }),
+    opEdgeChord: () => run('边恢复弦投影', () => { api.setEdgeShape(N('te'), 'chord', { parallel: $('ckShapePar').checked }); }),
     opUnassoc: () => run('取消关联', () => {
       const e = N('tv').concat(N('te'), N('tf'));
       if (!e.length) throw new Error('请先选择拓扑顶点、边或面');

@@ -21,7 +21,7 @@
   BH.ekey = ekey; BH.fkey = fkey; BH.parseKey = parseKey;
 
   function emptyState() {
-    return { verts: {}, blocks: {}, eN: {}, eLaw: {}, eA: {}, fA: {}, nv: 1, nb: 1, defN: 10, f2: {}, fe: {}, nf: 1, grp: {}, chain: {}, tile: {} };
+    return { verts: {}, blocks: {}, eN: {}, eLaw: {}, eA: {}, fA: {}, nv: 1, nb: 1, defN: 10, f2: {}, fe: {}, nf: 1, grp: {}, chain: {}, tile: {}, eShape: {} };
   }
   BH.emptyState = emptyState;
 
@@ -155,7 +155,7 @@
       for (const k in st.chain || {}) if (!D.lE.has(k)) { delete st.chain[k]; stale = true; }
       if (stale) { this._d = null; D = this.derive(); }
       for (const id in st.verts) if (!D.used.has(+id) && !st.verts[id].free) delete st.verts[id];
-      for (const m of [st.eN, st.eLaw, st.eA]) for (const k in m) if (!D.edges.has(k)) delete m[k];
+      for (const m of [st.eN, st.eLaw, st.eA, st.eShape || {}]) for (const k in m) if (!D.edges.has(k)) delete m[k];
       for (const k in st.fA) if (!D.faces.has(k)) delete st.fA[k];
       for (const n in st.grp || {}) {
         const g = st.grp[n];
@@ -196,7 +196,9 @@
 
     // points of an edge at parameters ts (0 = pa, 1 = pb), following its association
     // approx = true: free-form geometry is followed on its tessellation only (display, picking, lengths)
-    edgeShape(pa, pb, a, ts, approx) {
+    // tan = { ta, tb } (unit vectors, both pointing the pa -> pb way; either may be null): on a surface the edge then
+    // follows a cubic through its two ends with these end directions instead of the chord (see edgeTangents)
+    edgeShape(pa, pb, a, ts, approx, tan) {
       const geom = this.geom;
       if (a && a.t === 'C') {
         const c = geom.curves[a.id];
@@ -210,11 +212,20 @@
         const s = geom.surfaces[a.id];
         const qa = BH.surfProject(s, pa, approx), qb = BH.surfProject(s, pb, approx);
         const oa = V.sub(pa, qa), ob = V.sub(pb, qb);
-        const m = Math.max(40, 4 * ts.length), poly = [], cum = [0];
-        for (let i = 0; i <= m; i++) {
-          poly.push(BH.surfProject(s, V.lerp(pa, pb, i / m), true));   // only measures the arc length
-          if (i) cum.push(cum[i - 1] + V.dist(poly[i - 1], poly[i]));
+        let m = Math.max(40, 4 * ts.length);
+        const poly = [], cum = [0], base = tan ? this._hermite(s, pa, pb, tan) : t => V.lerp(pa, pb, t);
+        for (let i = 0; i <= m; i++) poly.push(BH.surfProject(s, base(i / m), true));   // only measures the arc length
+        if (tan) {
+          // where the guide is still too far from the surface its projection jumps: halve those steps on the surface itself
+          const lim = 2.5 * poly.reduce((l, p, i) => i ? l + V.dist(poly[i - 1], p) : 0, 0) / m;
+          for (let i = 1, budget = 4 * m; i < poly.length && budget > 0; i++) {
+            if (!(V.dist(poly[i - 1], poly[i]) > lim)) continue;
+            poly.splice(i, 0, BH.surfProject(s, V.lerp(poly[i - 1], poly[i], 0.5), true));
+            budget--; i--;
+          }
+          m = poly.length - 1;
         }
+        for (let i = 1; i <= m; i++) cum.push(cum[i - 1] + V.dist(poly[i - 1], poly[i]));
         const L = cum[m];
         return ts.map(t => {
           if (!(L > 0)) return V.lerp(pa, pb, t);
@@ -232,9 +243,134 @@
     edgePolyline(key, nseg) {
       const [a, b] = parseKey(key), ts = [];
       const as = this.st.eA[key];
-      const n = as ? (nseg || 24) : 1;
+      const n = as || this._link(a, b) ? (nseg || 24) : 1;
       for (let i = 0; i <= n; i++) ts.push(i / n);
-      return this.edgeShape(this.vp(a), this.vp(b), as, ts, true);
+      return this.edgePoints(a, b, ts, true);
+    }
+
+    // ---------- smooth edges on surfaces (BlockHex addition; Magix3D only has the projected chord) ----------
+    // cubic guide of a smooth edge: Hermite curve through pa and pb with the end directions of tan
+    _hermite(s, pa, pb, tan) {
+      const d = V.sub(pb, pa), L = V.len(d);
+      let ta = tan.ta, tb = tan.tb;
+      if (!ta && !tb) return t => V.lerp(pa, pb, t);
+      // a circular arc is reproduced when the end tangents have the length chord / cos^2(turn / 4)
+      const turn = ta && tb ? Math.acos(Math.max(-1, Math.min(1, V.dot(ta, tb)))) : 0;
+      const k = L / Math.pow(Math.cos(Math.min(turn, 2.6) / 4), 2);
+      let Ta = ta ? V.mul(ta, k) : null, Tb = tb ? V.mul(tb, k) : null;
+      // free end: the end condition of a parabola
+      if (!Ta) Ta = V.sub(V.mul(d, 1.5), V.mul(Tb, 0.5));
+      if (!Tb) Tb = V.sub(V.mul(d, 1.5), V.mul(Ta, 0.5));
+      return t => {
+        const t2 = t * t, t3 = t2 * t, h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + t, h01 = -2 * t3 + 3 * t2, h11 = t3 - t2;
+        return [0, 1, 2].map(q => h00 * pa[q] + h10 * Ta[q] + h01 * pb[q] + h11 * Tb[q]);
+      };
+    }
+    // the edge that continues `key` through its end v: it shares no face with it (among several, the straightest)
+    _through(key, v) {
+      const D = this.derive(), st = this.st;
+      if (!D.vE) { D.vE = new Map(); for (const [k, e] of D.edges) for (const x of [e.a, e.b]) { if (!D.vE.has(x)) D.vE.set(x, []); D.vE.get(x).push(k); } }
+      const e = D.edges.get(key), u = e.a === v ? e.b : e.a, dir = V.norm(V.sub(this.vp(u), this.vp(v)));
+      let best = null, bc = 0.5;                                    // the turn at the vertex stays below 120 degrees
+      for (const k of D.vE.get(v) || []) {
+        if (k === key || !st.eA[k]) continue;
+        const o = D.edges.get(k);
+        if (o.faces.some(f => e.faces.includes(f))) continue;
+        const w = o.a === v ? o.b : o.a, c = V.dot(dir, V.norm(V.sub(this.vp(w), this.vp(v))));
+        if (c < bc) { bc = c; best = { key: k, w }; }
+      }
+      return best;
+    }
+    // end directions of a smooth edge (st.eShape = 'smooth') associated with a surface, both pointing from its first vertex to its
+    // second one; null for any other edge. At an end the direction comes from the edge that continues it there:
+    //   that edge is smooth too  -> the two share the direction given by the 3 vertices (weights for unequal lengths)
+    //   otherwise                -> the direction in which that edge arrives, so the line has no kink at the vertex
+    // and it is laid in the surface. No continuing edge: the end is free.
+    edgeTangents(key) {
+      const st = this.st, a = st.eA[key];
+      if (!st.eShape || st.eShape[key] !== 'smooth' || !a || a.t !== 'S') return null;
+      const D = this.derive();
+      if (!D.tan) D.tan = new Map();
+      if (D.tan.has(key)) return D.tan.get(key);
+      const s = this.geom.surfaces[a.id], [x, y] = parseKey(key), L = V.dist(this.vp(x), this.vp(y));
+      const end = (v, u) => {
+        const c = this._through(key, v);
+        if (!c || !(L > 0)) return null;
+        const pv = this.vp(v), pu = this.vp(u), pw = this.vp(c.w);
+        let t;
+        if (st.eShape[c.key] === 'smooth' && st.eA[c.key].t === 'S') {
+          const d1 = V.sub(pv, pw), d2 = V.sub(pu, pv), l1 = V.len(d1), l2 = V.len(d2);
+          if (!(l1 > 0)) return null;
+          t = V.add(V.mul(d1, l2 / l1), V.mul(d2, l1 / l2));
+        } else {
+          t = V.sub(pv, this.edgeShape(pv, pw, st.eA[c.key], [0.04], true)[0]);
+        }
+        if (!(V.len(t) > 0)) return null;
+        t = V.norm(t);
+        // laid in the surface: one-sided difference of projections, towards the inside of the edge (the surface may end at the vertex)
+        const h = 0.01 * L, q0 = BH.surfProject(s, pv, true), q1 = BH.surfProject(s, V.add(pv, V.mul(t, h)), true), q2 = BH.surfProject(s, V.add(pv, V.mul(t, 2 * h)), true), r = V.sub(V.mul(V.sub(q1, q0), 4), V.sub(q2, q0));
+        if (V.len(r) > 1e-9 * L) t = V.norm(r);
+        return V.dot(t, V.sub(pu, pv)) > 0 ? t : null;
+      };
+      const ta = end(x, y), tbRev = end(y, x);
+      const r = { ta, tb: tbRev ? V.mul(tbRev, -1) : null };
+      D.tan.set(key, r);
+      return r;
+    }
+    // points of the edge between vertices x and y at parameters ts (0 = x), whatever the order of x and y
+    edgePoints(x, y, ts, approx) {
+      const k = ekey(x, y), tan = this.edgeTangents(k), px = this.vp(x), py = this.vp(y);
+      const ref = tan ? null : this._link(x, y);
+      if (ref) {
+        // linked shape: the bulge of the reference edge over its chord, turned and scaled from that chord onto this one
+        const P = this.vp(ref[0]), Q = this.vp(ref[1]), W = this.edgePoints(ref[0], ref[1], ts, approx);
+        const u = V.sub(Q, P), v = V.sub(py, px), lu = V.len(u), lv = V.len(v);
+        if (lu > 0 && lv > 0) {
+          const sc = lv / lu, ax = V.cross(u, v), sn = V.len(ax) / (lu * lv), cs = V.dot(u, v) / (lu * lv), kx = sn > 1e-12 ? V.norm(ax) : null;
+          return ts.map((t, i) => {
+            let d = V.sub(W[i], V.lerp(P, Q, t));
+            if (kx) d = V.add(V.add(V.mul(d, cs), V.mul(V.cross(kx, d), sn)), V.mul(kx, V.dot(kx, d) * (1 - cs)));
+            return V.add(V.lerp(px, py, t), V.mul(d, sc));
+          });
+        }
+      }
+      if (!tan || x < y) return this.edgeShape(px, py, this.st.eA[k], ts, approx, tan);
+      return this.edgeShape(px, py, this.st.eA[k], ts, approx, { ta: tan.tb ? V.mul(tan.tb, -1) : null, tb: tan.ta ? V.mul(tan.ta, -1) : null });
+    }
+    // a smooth edge with no association follows the smooth surface edge on the opposite side of one of its quadrangular
+    // faces (the inner edges of an O-grid follow the wall): returns that edge as [vertex facing x, vertex facing y]
+    _link(x, y) {
+      const st = this.st, k = ekey(x, y);
+      if (!st.eShape || st.eShape[k] !== 'smooth' || st.eA[k]) return null;
+      const D = this.derive();
+      if (!D.link) D.link = new Map();
+      if (!D.link.has(k)) {
+        let r = null;
+        const a = Math.min(x, y), b = Math.max(x, y);
+        for (const fk of D.edges.get(k).faces) {
+          const loop = D.faces.get(fk).loop, i = loop.indexOf(a);
+          if (loop.length !== 4 || i < 0) continue;
+          const nb = loop[(i + 1) % 4] === b, P = loop[(i + (nb ? 3 : 1)) % 4], Q = loop[(i + 2) % 4];
+          if (loop[(i + (nb ? 1 : 3)) % 4] !== b) continue;
+          const ok = ekey(P, Q);
+          if (st.eShape[ok] === 'smooth' && st.eA[ok] && st.eA[ok].t === 'S') { r = [P, Q]; break; }
+        }
+        D.link.set(k, r);
+      }
+      const r = D.link.get(k);
+      return r && (x < y ? r : [r[1], r[0]]);
+    }
+    // mode 'smooth' | 'chord' (Magix3D behaviour, the default); parallel: also the topologically parallel edges (same sheet),
+    // which is how the inner edges of an O-grid get to follow the wall (see _link)
+    setEdgeShape(keys, mode, parallel) {
+      if (mode !== 'smooth' && mode !== 'chord') throw new Error('边的形状只能是 smooth（光顺）或 chord（弦投影）');
+      const D = this.derive();
+      const all = parallel ? [...new Set(keys.flatMap(k => D.classes.get(D.edges.get(k).cls)))] : keys;
+      return this.commit('设置边形状', () => {
+        const st = this.st;
+        if (!st.eShape) st.eShape = {};
+        for (const k of all) { if (mode === 'smooth') st.eShape[k] = 'smooth'; else delete st.eShape[k]; }
+      });
     }
 
     edgeLength(key) {
@@ -414,13 +550,14 @@
             for (const fk of D.edges.get(k).faces) if (st.fA[fk] != null) ss.add(st.fA[fk]);
             if (ss.size === 1) a = { t: 'S', id: [...ss][0] };
           }
-          let p = this.edgeShape(this.vp(f), this.vp(to), st.eA[k], [t])[0];
+          let p = this.edgePoints(f, to, [t])[0];
           if (a && !st.eA[k]) p = this.assocProject(a, p);
           const m = this._addVertex(p, a);
           mid.set(k, m); cutPrim.push([f, m, to]);
           const n = this.N(k), n1 = n >= 2 ? Math.min(n - 1, Math.max(1, Math.round(n * t))) : 1;
           st.eN[ekey(f, m)] = n1; st.eN[ekey(m, to)] = Math.max(1, n - n1);
           if (st.eA[k]) { st.eA[ekey(f, m)] = Object.assign({}, st.eA[k]); st.eA[ekey(m, to)] = Object.assign({}, st.eA[k]); }
+          if (st.eShape && st.eShape[k]) { st.eShape[ekey(f, m)] = st.eShape[k]; st.eShape[ekey(m, to)] = st.eShape[k]; }
           const law = st.eLaw[k];
           if (law) {
             const fromF = law.from === f;
@@ -752,7 +889,7 @@
           delete mp[k];
         }
       };
-      rekey(st.eN, false); rekey(st.eLaw, false); rekey(st.eA, false); rekey(st.fA, true); rekey(st.fe, false);
+      rekey(st.eN, false); rekey(st.eLaw, false); rekey(st.eA, false); rekey(st.eShape || {}, false); rekey(st.fA, true); rekey(st.fe, false);
       for (const k of Object.keys(st.chain || {})) {
         const [x, y] = parseKey(k), path = this._path(x, y).map(sub).filter((v, i, arr) => !i || v !== arr[i - 1]);
         delete st.chain[k];

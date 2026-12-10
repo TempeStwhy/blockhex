@@ -191,6 +191,23 @@
     await A.loadSession(sess);
     ok('会话保存/读取', nB() === nb0 && nV() === nv0 && m.geom.surfaces.length === 7);
     A.OPS.opMesh(); ok('读回后网格一致', m.mesh && m.mesh.ne === ne, m.mesh && m.mesh.ne + ' vs ' + ne);
+    {
+      // edge shape buttons: a boundary edge associated with a surface becomes smooth (with its parallel edges), then back
+      const se = m.boundary().edges[0], cyl = m.geom.surfaces.find(q => q.fit.type === 'cyl'), ne0 = m.mesh && m.mesh.ne;
+      if (se && cyl) {
+        A.api.associate('E' + se.replace('_', '-'), 'S' + cyl.id, false);
+        document.getElementById('ckShapePar').checked = true;
+        pick([{ type: 'te', id: se }]); A.OPS.opEdgeSmooth();
+        const nsm = Object.keys(m.st.eShape).length;
+        ok('边光顺（平行边同步）', m.st.eShape[se] === 'smooth' && nsm > 1 && !!m.edgeTangents(se) && !lastLog().includes('错误'), nsm + ' 条');
+        A.OPS.opMesh(); ok('光顺后网格可生成', m.mesh && m.mesh.ne === ne0, m.mesh && m.mesh.ne + ' / ' + m.mesh.nneg);
+        const sess2 = JSON.stringify(Object.assign(m.toJSON(), { hidden: [] }));
+        pick([{ type: 'te', id: se }]); A.OPS.opEdgeChord();
+        ok('边恢复默认', Object.keys(m.st.eShape).length === 0 && m.edgeTangents(se) === null);
+        await A.loadSession(sess2); ok('会话带回边的形状', Object.keys(m.st.eShape).length === nsm);
+        pick([{ type: 'te', id: se }]); A.OPS.opEdgeChord(); A.api.unassociate('E' + se.replace('_', '-')); A.OPS.opMesh();
+      } else ok('边光顺：有边界边和圆柱面', false);
+    }
     pick([{ type: 'tf', id: m.boundary().faces[0] }]); A.OPS.opUnassoc(); ok('取消关联', !lastLog().includes('错误'));
     A.OPS.opClearGeom(); ok('清空几何', m.geom.surfaces.length === 0);
     say('errors in log: ' + document.querySelectorAll('#log .err').length + ' (预期 1：退化合并被拒绝)');

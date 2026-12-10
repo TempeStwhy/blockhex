@@ -465,6 +465,59 @@
     check('E13 pyramid cells', y.s.pyram === 16 && y.s.hexa === 48, JSON.stringify(y.s));
     check('E13 no mesh refused', /请先生成网格/.test(throws(() => { fresh(); BH.exportMSH(model); })));
   });
+  if (occt) await sec('E14 smooth edges on a surface', async () => {
+    fresh(); await bh.importStep('bh_hollow_box.step');
+    const S = bh.surfaces({ type: 'cyl' })[0], f = model.geom.surfaces[+S.slice(1)].fit, [u, w] = BH.geomInternals.basis(f.a);
+    const at = (deg, h) => { const t = deg * Math.PI / 180; return V.add(f.o, V.add(V.mul(f.a, h * f.r), V.add(V.mul(u, f.r * Math.cos(t)), V.mul(w, f.r * Math.sin(t))))); };
+    // a zigzag of 3 edges on the cylinder
+    const P = [at(0, 0), at(50, 0.5), at(100, 0), at(150, 0.5)], N = P.map(q => bh.vertex(q));
+    const E = [0, 1, 2].map(i => bh.edge(N[i], N[i + 1])), key = e => e.slice(1).replace('-', '_');
+    bh.associate(E, S, false);
+    const ang = (a, b) => Math.acos(Math.max(-1, Math.min(1, V.dot(a, b)))) * 180 / Math.PI;
+    const pl = e => model.edgePolyline(key(e), 200);
+    const kinks = () => [0, 1].map(i => { const a = pl(E[i]), b = pl(E[i + 1]); return ang(V.norm(V.sub(a[200], a[199])), V.norm(V.sub(b[1], b[0]))); });
+    const onCyl = () => Math.max(...E.flatMap(e => pl(e).map(q => { const d = V.sub(q, f.o), h = V.dot(d, f.a); return Math.abs(V.len(V.sub(d, V.mul(f.a, h))) - f.r) / f.r; })));
+    const even = () => Math.max(...E.map(e => { const q = pl(e), l = q.slice(1).map((x, i) => V.dist(x, q[i])); return Math.max(...l) / Math.min(...l); }));
+    const k0 = kinks(), len0 = E.map(e => model.edgeLength(key(e)));
+    check('E14 default (projected chord): the line breaks at the vertices', Math.min(...k0) > 20 && Object.keys(model.st.eShape).length === 0, k0.map(x => x.toFixed(1)).join(' '));
+    bh.setEdgeShape(E, 'smooth');
+    const k1 = kinks();
+    check('E14 smooth: tangent continuous at the vertices', Math.max(...k1) < 1, k1.map(x => x.toFixed(3)).join(' '));
+    check('E14 smooth: still on the surface, evenly spaced, ends unchanged', onCyl() < 1e-9 && even() < 1.05 && E.every((e, i) => near(pl(e)[0], P[i], 1e-9) && near(pl(e)[200], P[i + 1], 1e-9)), onCyl().toExponential(1) + ' / ' + even().toFixed(4));
+    const t1 = model.edgeTangents(key(E[1])), t0 = model.edgeTangents(key(E[0]));
+    check('E14 end directions: shared at a common vertex, free at the end of the line', t0.ta === null && ang(t0.tb, t1.ta) < 0.5 && Math.abs(V.dot(t1.ta, V.norm(V.sub(P[1], f.o)))) < 0.05, ang(t0.tb, t1.ta).toFixed(4) + " / " + V.dot(t1.ta, V.norm(V.sub(P[1], f.o))).toFixed(4));
+    bh.setEdgeShape([E[0], E[2]], 'chord');
+    const k2 = kinks();
+    check('E14 one smooth edge between two chords: leaves in the direction the neighbours arrive', Object.keys(model.st.eShape).length === 1 && Math.max(...k2) < 2 && E.map(e => model.edgeLength(key(e))).every((l, i) => (i === 1) !== (Math.abs(l - len0[i]) < 1e-9)), k2.map(x => x.toFixed(3)).join(' '));
+    bh.undo(); bh.undo();
+    check('E14 undo', Object.keys(model.st.eShape).length === 0 && kinks().every((x, i) => Math.abs(x - k0[i]) < 1e-9));
+    check('E14 unknown shape refused', /smooth/.test(throws(() => bh.setEdgeShape(E, 'spline'))));
+    // a large turn: the chord of 170 degrees of the cylinder nearly passes through the axis
+    const Q = [at(-30, 0), at(0, 0), at(170, 0), at(200, 0)], M = Q.map(q => bh.vertex(q)), F = [0, 1, 2].map(i => bh.edge(M[i], M[i + 1]));
+    bh.associate(F, S, false);
+    const turnOf = q => { let m = 0; for (let i = 1; i + 1 < q.length; i++) m = Math.max(m, ang(V.norm(V.sub(q[i], q[i - 1])), V.norm(V.sub(q[i + 1], q[i])))); return m; };
+    bh.setEdgeShape(F, 'smooth');
+    const big = pl(F[1]), bl = big.slice(1).map((x, i) => V.dist(x, big[i]));
+    check('E14 smooth over a large turn: an even arc', Math.max(...bl) / Math.min(...bl) < 1.05 && turnOf(big) < 2 && Math.abs(model.edgeLength(key(F[1])) - f.r * 170 * Math.PI / 180) < 0.01 * f.r, (Math.max(...bl) / Math.min(...bl)).toFixed(3) + ' / ' + turnOf(big).toFixed(2));
+    // linked shape: the unassociated side of a quadrangle follows the smooth surface edge on the opposite side
+    fresh(); await bh.importStep('bh_hollow_box.step');
+    const W = [at(-40, 0), at(0, 0), at(80, 0.3), at(120, 0.3)].map(q => bh.vertex(q)), half = q => V.add(f.o, V.mul(V.sub(q, f.o), 0.5));
+    const I = [bh.vertex(half(at(0, 0))), bh.vertex(half(at(80, 0.3)))];
+    const we = [0, 1, 2].map(i => bh.edge(W[i], W[i + 1]));
+    bh.associate(we, S, false);
+    bh.face([W[1], W[2], I[1], I[0]]);
+    const ie = bh.edgeBetween(I[0], I[1]), straight = model.edgeLength(key(ie));
+    bh.setEdgeShape(we, 'smooth');
+    check('E14 an unassociated edge stays straight until it is set smooth', Math.abs(model.edgeLength(key(ie)) - straight) < 1e-12 && model.edgePolyline(key(ie)).length === 2);
+    bh.setEdgeShape([we[1]], 'smooth', { parallel: true });
+    const wp = model.edgePoints(+W[1].slice(1), +W[2].slice(1), [0.25, 0.5, 0.75], true), ip = model.edgePoints(+I[0].slice(1), +I[1].slice(1), [0.25, 0.5, 0.75], true);
+    const rev = model.edgePoints(+I[1].slice(1), +I[0].slice(1), [0.25], true)[0];
+    check('E14 parallel + linked shape: the inner edge is the wall edge scaled onto its chord', model.st.eShape[key(ie)] === 'smooth' && ip.every((q, i) => near(q, half(wp[i]), 1e-9 * f.r)) && near(rev, ip[2], 1e-9 * f.r) && model.edgeLength(key(ie)) > 1.02 * straight,
+      (model.edgeLength(key(ie)) / straight).toFixed(4));
+    bh.setN([we[1]], 8);
+    const g = BH.generateMesh(model, {}), ids = g.egrid.get(key(ie)), X = g.X;
+    check('E14 mesh nodes of the linked edge', !!ids && ids.length === 9 && near([X[3 * ids[4]], X[3 * ids[4] + 1], X[3 * ids[4] + 2]], ip[1], 1e-9 * f.r));
+  });
   if (/dump/.test(location.hash)) { const p = document.createElement('pre'); p.id = 'cfd'; p.style.display = 'none'; p.textContent = JSON.stringify(cfdDump); document.body.appendChild(p); }
 
   log(fails ? 'RESULT: ' + fails + ' FAILED' : 'RESULT: ALL PASS');
