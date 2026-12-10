@@ -698,6 +698,10 @@
     ok('右下角坐标轴已绘制', painted > 500, painted + ' px');
     const r = q('#view').getBoundingClientRect(), d = q('#dock').getBoundingClientRect();
     ok('面板浮在视图左上角，不挤占视图', d.left >= r.left && d.left - r.left < 20 && q('#cv').getBoundingClientRect().width === r.width, Math.round(r.width) + ' × ' + Math.round(r.height));
+    // one row only between the window caption and the ribbon; icon and program name are not repeated in the page
+    const tb = q('#topbar').getBoundingClientRect(), t0 = q('#tabs button').getBoundingClientRect(), un = q('#btnUndo').getBoundingClientRect(), rb = q('#ribbon').getBoundingClientRect();
+    ok('页签和撤销 / 重做同在一行，紧贴窗口顶部', tb.top === 0 && tb.height === 30 && rb.top === 30 && t0.top === 0 && t0.left < 20 && un.top < 30 && un.left > qa('#tabs button').pop().getBoundingClientRect().right, 'topbar ' + tb.height + ' ribbon.top ' + rb.top + ' undo.left ' + Math.round(un.left));
+    ok('页面里不再重复图标和程序名', !q('#app .logo') && !q('#app .brand') && !qa('#app img').length && !!q('link[rel=icon]') && document.title === 'BlockHex 分块六面体网格', document.title);
   };
   // how alive the page is while a script runs: the longest pauses between two frames and what the status bar said then
   // (meaningful in a visible window only, e.g. python tests/exe_check.py "auto=alive&name=<script>")
