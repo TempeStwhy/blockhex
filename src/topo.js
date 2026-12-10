@@ -232,7 +232,9 @@
         let poly;
         if (shape && shape.n) poly = this._section(s, pa, pb, shape.n);
         else {
-          const m = Math.max(40, 4 * ts.length), base = shape ? this._hermite(pa, pb, shape) : t => V.lerp(pa, pb, t);
+          // a shaped edge is always sampled the same way, whatever is asked of it: whether its guide can be laid on
+          // the surface must not depend on how many points the caller wants (set time, drawing and mesh agree)
+          const m = shape ? 256 : Math.max(40, 4 * ts.length), base = shape ? this._hermite(pa, pb, shape) : t => V.lerp(pa, pb, t);
           poly = [];
           for (let i = 0; i <= m; i++) poly.push(BH.surfProject(s, base(i / m), true));
           if (shape) {
@@ -505,7 +507,17 @@
     // direction that defines the cutting plane with the two ends (default: the surface normal at the middle of the chord).
     // An edge named in keys that cannot take the shape, or whose shape cannot be computed, refuses the whole command.
     // Edges that only come in through `parallel` and that the shape does not apply to (no surface, nothing to follow)
-    // are left as they are and returned in `skipped`.
+    // are left as they are and returned in `skipped`. The shape of an edge also depends on its neighbours (the edge that
+    // continues a smooth edge gives its end direction, a follower copies its reference edge), so the command is also
+    // refused when it would leave any other shaped edge of the model impossible to compute.
+    _shapeErrors() {
+      const st = this.st, D = this.derive(), bad = new Map();
+      for (const k in st.eShape || {}) {
+        if (!D.edges.has(k)) continue;
+        try { this.edgePolyline(k, 8); } catch (e) { bad.set(k, e.message); }
+      }
+      return bad;
+    }
     setEdgeShape(keys, mode, opts) {
       opts = opts || {};
       if (!BH.EDGE_SHAPES[mode]) throw new Error('边的形状只能是 chord（弦投影）、smooth（沿面光顺）或 section（平面交线）');
@@ -513,12 +525,21 @@
       if (nrm != null && (mode !== 'section' || !Array.isArray(nrm) || nrm.length !== 3 || !nrm.every(Number.isFinite) || !(V.len(nrm) > 0))) throw new Error('normal 只用于 section，要写成非零向量 [x,y,z]');
       const D = this.derive(), given = new Set(keys), st = this.st, name = k => 'E' + k.replace('_', '-');
       const all = opts.parallel ? [...new Set(keys.flatMap(k => D.classes.get(D.edges.get(k).cls)))] : [...given];
-      const skipped = [];
+      const skipped = [], before = this._shapeErrors(), touched = new Set(all);
       let n = 0;
+      // everything that has a shape must be computable as it stands: the edges of this command, and the edges whose
+      // shape this command changes through theirs (those that were already in error before it are not held against it)
+      const check = () => {
+        this._d = null;
+        for (const [k, why] of this._shapeErrors()) {
+          if (touched.has(k)) throw new Error(why);
+          if (!before.has(k)) throw new Error('这样设置以后别的边就算不出来了：' + why);
+        }
+      };
       this.commit('设置边形状', () => {
         if (!st.eShape) st.eShape = {};
         if (!st.eNrm) st.eNrm = {};
-        if (mode === 'chord') { for (const k of all) { if (st.eShape[k]) n++; delete st.eShape[k]; delete st.eNrm[k]; } return; }
+        if (mode === 'chord') { for (const k of all) { if (st.eShape[k]) n++; delete st.eShape[k]; delete st.eNrm[k]; } check(); return; }
         const refuse = (k, why) => { if (given.has(k)) throw new Error('边 ' + name(k) + ' 不能设成' + BH.EDGE_SHAPES[mode] + '：' + why); skipped.push(k); };
         // the surface edges first, the edges that follow them after
         const rest = [];
@@ -537,9 +558,7 @@
           this.derive().link.delete(k);
           refuse(k, '它没有关联几何面，同一个四边形面的对边也不是' + BH.EDGE_SHAPES[mode] + '的曲面边');
         }
-        this._d = null;
-        // whatever has been set must be computable as it stands
-        for (const k of all) if (st.eShape[k] === mode) this.edgePolyline(k, 8);
+        check();
       });
       return { set: n, skipped };
     }

@@ -536,8 +536,25 @@
     bh.unassociate([ce[1]]);
     const msg = throws(() => model.edgePolyline(key(ce[0]), 8)), dr = model.edgeDraw(key(ce[0]), 8);
     check('E14 smooth edge that lost its neighbour: error naming the edge, no chord in its place', /^边 E\d+-\d+ 的形状（沿面光顺）算不出来：两端都没有/.test(msg) && dr.pl.length === 2 && dr.err === msg && /算不出来/.test(throws(() => model.edgeLength(key(ce[0])))), msg);
+    bh.setEdgeShape([lone], 'section');
+    check('E14 an edge that was already in error is not held against a command on another edge', model.st.eShape[lk] === 'section' && model.edgeDraw(key(ce[0]), 8).err === msg);
+    bh.setEdgeShape([lone], 'chord');
     bh.setEdgeShape([ce[0]], 'chord');
     check('E14 back to the chord: computable again', model.edgeDraw(key(ce[0]), 8).err === null && model.edgePolyline(key(ce[0]), 8).length === 9);
+
+    // whether a guide can be laid on the surface does not depend on the number of points asked for: guides from the
+    // chord through the axis (cannot) to the arc (can), each asked for 2 to 200 points
+    {
+      const pa = at(0, 0), pb = at(170, 0), d = V.norm(V.sub(pb, pa)), out = V.norm(V.sub(V.lerp(pa, pb, 0.5), f.o)), sa = { t: 'S', id: +S.slice(1) };
+      let ok = 0, bad = 0, mixed = [];
+      for (let i = 0; i <= 90; i++) {
+        const ph = i * Math.PI / 180, tan = { ta: V.add(V.mul(d, Math.cos(ph)), V.mul(out, Math.sin(ph))), tb: V.sub(V.mul(d, Math.cos(ph)), V.mul(out, Math.sin(ph))) };
+        const r = [2, 8, 16, 32, 64, 200].map(n => { const ts = []; for (let k = 0; k <= n; k++) ts.push(k / n); try { model.edgeShape(pa, pb, sa, ts, true, tan); return 1; } catch (e) { return 0; } });
+        const sum = r.reduce((x, y) => x + y, 0);
+        if (sum === r.length) ok++; else if (sum === 0) bad++; else mixed.push(i + ':' + r.join(''));
+      }
+      check('E14 smooth: computable or not, the same for any number of points', mixed.length === 0 && ok > 0 && bad > 0, 'ok ' + ok + ' / not ' + bad + ' / mixed ' + mixed.join(' '));
+    }
 
     // ---- section: the plane through the two ends and a direction, cut with the surface
     fresh(); await bh.importStep('bh_hollow_box.step');
@@ -577,8 +594,13 @@
     const ie2 = bh.edgeBetween(iv[0], iv[1]), r2 = bh.setEdgeShape([se[0]], 'section', { parallel: true });
     const wq = model.edgePoints(+sv[0].slice(1), +sv[1].slice(1), [0.5], true)[0], iq = model.edgePoints(+iv[0].slice(1), +iv[1].slice(1), [0.5], true)[0];
     check('E14 section + parallel: the inner edge follows the wall edge', r2.set === 2 && r2.skipped.length === 0 && model.st.eShape[key(ie2)] === 'section' && near(iq, half2(wq), 1e-9 * f.r));
-    bh.setEdgeShape([se[0]], 'chord');
-    check('E14 the follower of an edge whose shape changed is in error, not silently straight', /没有可以跟随的形状/.test(throws(() => model.edgePolyline(key(ie2), 8))) && model.edgeDraw(key(ie2), 8).pl.length === 2);
+    const st0 = JSON.stringify(model.st.eShape), m2 = throws(() => bh.setEdgeShape([se[0]], 'chord')), m3 = throws(() => bh.setEdgeShape([se[0]], 'smooth'));
+    check('E14 a change that leaves the follower without a shape to follow: refused, nothing changed', /^这样设置以后别的边就算不出来了：边 E\d+-\d+ 的形状（平面交线）算不出来：.*没有可以跟随的形状/.test(m2) && /别的边就算不出来了/.test(m3) && JSON.stringify(model.st.eShape) === st0, m2);
+    bh.setEdgeShape([se[0], ie2], 'chord');
+    check('E14 the edge and its follower together: accepted', !model.st.eShape[key(se[0])] && !model.st.eShape[key(ie2)]);
+    bh.setEdgeShape([se[0]], 'section', { parallel: true });
+    bh.unassociate([se[0]]);
+    check('E14 the follower of an edge that lost its surface is in error, not silently straight', /没有可以跟随的形状/.test(throws(() => model.edgePolyline(key(ie2), 8))) && model.edgeDraw(key(ie2), 8).pl.length === 2);
     check('E14 the mesh is refused as well', /E\d+-\d+ 的形状（平面交线）算不出来/.test(throws(() => BH.generateMesh(model, {}))), throws(() => BH.generateMesh(model, {})));
   });
   if (/dump/.test(location.hash)) { const p = document.createElement('pre'); p.id = 'cfd'; p.style.display = 'none'; p.textContent = JSON.stringify(cfdDump); document.body.appendChild(p); }
