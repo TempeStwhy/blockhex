@@ -6,10 +6,13 @@
 //   · 尺寸按 ICEM 那套网格估计：大口一圈约 110 格、沿流向约 200 格，壁面单元约 16 mm。
 // 和 ICEM 不同的一处：ICEM 整个弯肘是一个块；这里关联到曲面的块边是"两端连线投到曲面上"，转角大了会塌，
 // 所以一段两端截面的夹角超过 MAXTURN 时，在中间加垂直于流向的截面（弯肘 75° 分成 4 个块）。
-// 参数：SIZE 网格尺寸；MINGAP 截面线离上一条保留的截面线不到这个距离就跳过；LAYERS / GROW 贴壁层数和等比
+// 截面 4 个角点：圆截面放在 45° 处；压扁的截面（弯肘之后的扩散段）照 ICEM 的分块，靠弯肘内侧（上面）的两个角点往中间收，
+// 两点间距是下面两个角点的 TOP 倍，落在截面顶部的弧上；弯肘里加的截面在两端之间线性过渡。
+// 参数：SIZE 网格尺寸；MINGAP 截面线离上一条保留的截面线不到这个距离就跳过；LAYERS / GROW 贴壁层数和等比；
+//       TOP 压扁截面上面两个角点的间距比（1 = 和下面一样）；FLAT 宽高比超过它才算压扁
 bh.reset();
 await bh.importStep('draft.STEP', { deflection: 0.0001 });
-const SIZE = 16, MINGAP = 100, MAXTURN = 20, LAYERS = 10, GROW = 1.2, OGRID = 0.6;
+const SIZE = 16, MINGAP = 100, MAXTURN = 20, LAYERS = 10, GROW = 1.2, OGRID = 0.6, TOP = 0.5, FLAT = 1.1;
 const q = Math.SQRT1_2, U = [1, 0, 0];
 const mid = (a, b) => V.lerp(a, b, 0.5);
 
@@ -62,7 +65,7 @@ const loopSec = LP.map((P, i) => {
   const w = V.norm(V.cross(V.norm(nr), U)), ws = P.map(p => V.dot(V.sub(p, c0[i]), w));
   const lo = Math.min(...ws), hi = Math.max(...ws), W = Math.max(...P.map(p => Math.abs(p[0]))), h = (hi - lo) / 2;
   const c = V.add([0, c0[i][1], c0[i][2]], V.mul(w, (hi + lo) / 2));
-  return Object.assign({ c, w, h, nr: V.norm(nr), on: loopC[i] }, corner(W, h));
+  return Object.assign({ c, w, h, nr: V.norm(nr), on: loopC[i], top: W > FLAT * h ? TOP : 1 }, corner(W, h));
 });
 // 转角大的段：内侧轮廓每个点配一个外侧点，使连线垂直于两处切向的平分方向，按中心线弧长等分取截面
 const S = [], segWall = [];
@@ -83,7 +86,7 @@ for (let i = 0; i < nw; i++) {
     for (let k = 1; k < m; k++) {
       const e = pairs[arc.findIndex(x => x >= k / m * arc[arc.length - 1])], w = V.norm(V.sub(e.pi, e.po)), h = V.dist(e.pi, e.po) / 2;
       const W = Math.abs(bh.closestOn(wall[i], V.add(e.c, V.mul(U, 3 * h))).p[0]);                   // 半宽在壁面上量
-      extra.push(Object.assign({ c: e.c, w, h, on: wall[i] }, corner(W, h)));
+      extra.push(Object.assign({ c: e.c, w, h, on: wall[i], top: A.top + (B.top - A.top) * k / m }, corner(W, h)));
     }
     bh.print('第 ' + (i + 1) + ' 段两端截面夹角 ' + turn.toFixed(0) + '°，中间加 ' + (m - 1) + ' 个截面');
   }
@@ -98,7 +101,9 @@ bh.block([-1, -1, 0], [1, 1, n]);
 for (let i = 1; i < n; i++) bh.splitAt(bh.edgeAt([-1, -1, i]), [-1, -1, i]);
 const ring = S.map((s, i) => sgn.map(([sx, sy]) => bh.vertexAt([sx, sy, i])));
 S.forEach((s, i) => sgn.forEach(([sx, sy], k) => {
-  bh.moveVertex(ring[i][k], bh.closestOn(s.on, V.add(s.c, V.add(V.mul(U, sx * s.a), V.mul(s.w, sy * s.b)))).p);
+  // 上面两个角点：水平位置收到 top 倍，高度相应从 45° 处抬到截面顶，再落到最近的特征线 / 壁面上
+  const up = sy > 0 && s.top < 1, a = up ? s.a * s.top : s.a, b = up ? s.b + (s.h - s.b) * (1 - s.top) / (1 - TOP) : s.b;
+  bh.moveVertex(ring[i][k], bh.closestOn(s.on, V.add(s.c, V.add(V.mul(U, sx * a), V.mul(s.w, sy * b)))).p);
 }));
 
 // ---------- 关联：截面特征线上的一圈贴特征线，块的侧面（连同沿流向的边）贴这一段的壁面，端面贴端口平面 ----------
