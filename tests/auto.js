@@ -295,6 +295,15 @@
       const cnt = {};
       for (let e = 0; e < m.mesh.ne; e++) if (m.mesh.quality[e] <= 0) { const b = m.mesh.hexBlock[e]; cnt[b] = (cnt[b] || 0) + 1; }
       say('NEG per block ' + JSON.stringify(cnt));
+      if (prm.worst) {
+        // the worst elements: quality, block, centre (to find where a script produces bad cells)
+        const M = m.mesh, nn = M.hex.length / M.ne, ord = Array.from({ length: M.ne }, (_, e) => e).sort((a, b) => M.quality[a] - M.quality[b]).slice(0, +prm.worst);
+        for (const e of ord) {
+          const c = [0, 0, 0];
+          for (let k = 0; k < nn; k++) for (let d = 0; d < 3; d++) c[d] += M.X[3 * M.hex[nn * e + k] + d] / nn;
+          say('WORST q=' + M.quality[e].toFixed(3) + ' B' + M.hexBlock[e] + ' at ' + c.map(x => x.toFixed(1)).join(','));
+        }
+      }
     }
     if (m.mesh && prm.replay) {
       // replay what the recorder captured and compare the meshes
