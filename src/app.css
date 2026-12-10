@@ -24,17 +24,17 @@ symbol .g { fill: #51b56d; }
 symbol .r { fill: #e8590c; }
 symbol .w { fill: #fff; }
 
-/* title bar and menu tabs */
-#titlebar { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; background: #2b3550; color: #e8ecf5; flex: none; }
-#titlebar .logo { width: 18px; height: 18px; }
-#titlebar .brand { font-weight: 400; font-size: 12px; letter-spacing: .3px; }
+/* one dark row under the window caption: menu tabs, then undo / redo and the document name. The icon and the program
+   name are shown once, by the window caption (exe) or the browser tab (favicon + title), not repeated in the page. */
+#topbar { display: flex; align-items: stretch; height: 30px; background: #2b3550; flex: none; }
+#titlebar { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; padding: 0 10px 0 0; color: #e8ecf5; }
 #titlebar .tsep { width: 1px; height: 16px; background: #4a5674; margin: 0 6px; }
 #titlebar .qa { width: 24px; height: 22px; padding: 2px; border: 0; background: none; border-radius: 3px; cursor: pointer; }
 #titlebar .qa:hover { background: #3f4c6e; }
 #titlebar .qa svg { width: 16px; height: 16px; }
 symbol .tl { stroke: #dfe5f2; }
 #docName { color: #aeb9d0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#tabs { display: flex; height: 30px; padding: 0 6px; background: #2b3550; flex: none; }
+#tabs { display: flex; padding: 0 6px; flex: none; }
 #tabs button { border: 0; background: none; color: #e8ecf5; padding: 0 15px; cursor: pointer; font-size: 13px; border-radius: 3px 3px 0 0; }
 #tabs button:hover { background: #3b4768; }
 #tabs button.on { background: #3d74d9; color: #fff; }
