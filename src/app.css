@@ -39,6 +39,9 @@ select { font: inherit; padding: 2px; }
 #filters button.on { background: #1c7ed6; color: #fff; border-color: #1c7ed6; }
 #status { position: absolute; left: 8px; bottom: 8px; right: 8px; padding: 4px 8px; background: rgba(255,255,255,.9); border: 1px solid #cfd6de; border-radius: 4px; pointer-events: none; }
 #status.err { color: #c92a2a; border-color: #ffa8a8; }
+#status.busy { color: #1864ab; border-color: #74c0fc; font-weight: 600; }
+body.busy { cursor: progress; }
+body.busy #left, body.busy #filters, body.busy #playbar .pbrow:first-child, body.busy #bar button:not([data-view]), body.busy #bar label { opacity: .6; }
 #drop { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; font-size: 22px; background: rgba(28,126,214,.15); border: 3px dashed #1c7ed6; pointer-events: none; }
 #drop.on { display: flex; }
 #selList, #blockList, #log { max-height: 150px; overflow-y: auto; background: #fff; border: 1px solid #dde3ea; border-radius: 3px; padding: 3px 6px; font-size: 12px; min-height: 22px; }

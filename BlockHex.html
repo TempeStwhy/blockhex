@@ -45,6 +45,9 @@ select { font: inherit; padding: 2px; }
 #filters button.on { background: #1c7ed6; color: #fff; border-color: #1c7ed6; }
 #status { position: absolute; left: 8px; bottom: 8px; right: 8px; padding: 4px 8px; background: rgba(255,255,255,.9); border: 1px solid #cfd6de; border-radius: 4px; pointer-events: none; }
 #status.err { color: #c92a2a; border-color: #ffa8a8; }
+#status.busy { color: #1864ab; border-color: #74c0fc; font-weight: 600; }
+body.busy { cursor: progress; }
+body.busy #left, body.busy #filters, body.busy #playbar .pbrow:first-child, body.busy #bar button:not([data-view]), body.busy #bar label { opacity: .6; }
 #drop { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; font-size: 22px; background: rgba(28,126,214,.15); border: 3px dashed #1c7ed6; pointer-events: none; }
 #drop.on { display: flex; }
 #selList, #blockList, #log { max-height: 150px; overflow-y: auto; background: #fff; border: 1px solid #dde3ea; border-radius: 3px; padding: 3px 6px; font-size: 12px; min-height: 22px; }
@@ -3481,14 +3484,109 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     '【其他】 bh.undo() bh.redo() bh.print(…) bh.assert(条件,说明)'
   ].join('\n');
 
-  // host: { loadGeometry(name, opts) async, download(name, text), print(text), reset(), changed() }
+  // ---------- stepping: let the page draw between the commands of a running script ----------
+  // A script calls its commands synchronously and synchronous code gives the browser no chance to draw, so the view
+  // would only change when the whole script is done. BH.steppable rewrites every command call
+  //     bh.cmd(…)   →   bh._keep(bh.cmd(…), await bh._yield())
+  // wherever an await is allowed (the top level of the script, loops and blocks there, async functions). The command
+  // runs first, then the host draws and waits for the paint (host.tick), then the value of the command is handed on.
+  // Calls inside ordinary callbacks (forEach, map, a plain function) cannot wait and stay as they are: they run as
+  // before and become visible at the next call that can wait. No line break is added, so the line numbers of error
+  // messages still match the script. Text that cannot be scanned safely is returned unchanged.
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  const compiles = src => { try { new AsyncFunction('bh', 'V', src); return true; } catch (e) { return false; } };
+  // keywords after which a "/" starts a regular expression, not a division
+  const EXPR_KW = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await']);
+  // [start, end) of every bh.<name>(…) call in the code of a script (not in strings, templates, comments, regular
+  // expressions); null when a literal is not closed or the brackets do not match
+  function commandCalls(code, names) {
+    const calls = [], stack = [], n = code.length, site = /bh\s*\.\s*([A-Za-z_$][\w$]*)\s*\(/y;
+    let i = 0, value = false, last = -1;   // value: the previous token ends an expression; last: index of its last character
+    const template = () => {   // from inside a template literal to its end or to the code of the next ${
+      for (; i < n; i++) {
+        const c = code[i];
+        if (c === '\\') i++;
+        else if (c === '`') { i++; value = true; return true; }
+        else if (c === '$' && code[i + 1] === '{') { i += 2; stack.push({ c: '`' }); value = false; return true; }
+      }
+      return false;
+    };
+    while (i < n) {
+      const c = code[i], d = code[i + 1];
+      if (c === ' ' || c === '\t' || c === '\n' || c === '\r') { i++; continue; }
+      if (c === '/' && d === '/') { while (i < n && code[i] !== '\n') i++; continue; }
+      if (c === '/' && d === '*') { const e = code.indexOf('*/', i + 2); if (e < 0) return null; i = e + 2; continue; }
+      const at = i;
+      if (c === '"' || c === "'") {
+        for (i++; i < n && code[i] !== c; i++) { if (code[i] === '\\') i++; else if (code[i] === '\n') return null; }
+        if (i >= n) return null;
+        i++; value = true;
+      } else if (c === '`') {
+        i++; if (!template()) return null;
+      } else if (c === '/' && !value) {
+        let cls = false;
+        for (i++; i < n && (cls || code[i] !== '/'); i++) {
+          if (code[i] === '\\') i++; else if (code[i] === '\n') return null; else if (code[i] === '[') cls = true; else if (code[i] === ']') cls = false;
+        }
+        if (i >= n) return null;
+        i++; while (i < n && /[a-z]/.test(code[i])) i++;
+        value = true;
+      } else if (/[\w$\u0080-\uffff]/.test(c)) {
+        const member = last >= 0 && code[last] === '.' && code.slice(last - 2, last + 1) !== '...';
+        site.lastIndex = i;
+        const m = /[0-9]/.test(c) || member ? null : site.exec(code);
+        if (m && names.has(m[1])) {
+          i += m[0].length; stack.push({ c: '(', call: calls.length }); calls.push([at, -1]); value = false;
+        } else {
+          const word = (/[0-9]/.test(c) ? /[\w$.]+/y : /[\w$\u0080-\uffff]+/y);
+          word.lastIndex = i; const w = word.exec(code)[0];
+          i += w.length; value = member || !EXPR_KW.has(w);
+        }
+      } else if (c === '(' || c === '[' || c === '{') {
+        stack.push({ c }); i++; value = false;
+      } else if (c === ')' || c === ']' || c === '}') {
+        const top = stack.pop();
+        if (!top) return null;
+        i++;
+        if (top.c === '`') { if (c !== '}' || !template()) return null; }
+        else {
+          if (top.c !== { ')': '(', ']': '[', '}': '{' }[c]) return null;
+          if (top.call !== undefined) calls[top.call][1] = i;
+          value = c !== '}';
+        }
+      } else { i++; value = false; }
+      last = i - 1;
+    }
+    return stack.length ? null : calls;
+  }
+  function withYields(code, calls) {
+    const ins = [];
+    for (const [s, e] of calls) ins.push([s, 'bh._keep('], [e, ', await bh._yield())']);
+    ins.sort((a, b) => b[0] - a[0]);
+    for (const [p, t] of ins) code = code.slice(0, p) + t + code.slice(p);
+    return code;
+  }
+  BH.steppable = function (code, names) {
+    const calls = commandCalls(code, names instanceof Set ? names : new Set(names));
+    if (!calls || !calls.length || !compiles(code)) return code;
+    const all = withYields(code, calls);
+    if (compiles(all)) return all;
+    // some calls sit where an await is not allowed: keep the others
+    const some = withYields(code, calls.filter(c => compiles(withYields(code, [c]))));
+    return compiles(some) ? some : code;
+  };
+
+  // host: { loadGeometry(name, opts) async, download(name, text), print(text), reset(), changed(), step(line, name), tick() async }
   BH.createScriptAPI = function (model, host) {
     host = host || {};
     const rec = [], bh = { recorded: rec };
     let depth = 0;
+    let stepping = false, undrawn = false;   // a script is running with stepping on; a command finished that the host has not drawn yet
+    const waitable = new Set();              // the synchronous commands, see BH.steppable
     const fmtArg = a => a === undefined ? 'undefined' : JSON.stringify(a);
     function push(line) { rec.push(line); if (host.changed) host.changed(); }
     function def(name, fn, isAsync) {
+      if (!isAsync) waitable.add(name);
       bh[name] = function (...args) {
         const done = v => {
           if (depth === 0) {
@@ -3498,15 +3596,20 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
             if (name === 'reset') rec.length = 0;
             push(line);
             if (host.step) host.step(line, name);
+            undrawn = true;
           }
           return v;
         };
         depth++;
         let r;
         try { r = fn(...args); } finally { depth--; }
-        return r && typeof r.then === 'function' ? r.then(done) : done(r);
+        // an asynchronous command can wait for the host by itself
+        return r && typeof r.then === 'function' ? r.then(done).then(v => { const t = bh._yield(); return t ? t.then(() => v) : v; }) : done(r);
       };
     }
+    bh._keep = v => v;
+    bh._yield = () => { if (stepping && undrawn && host.tick) { undrawn = false; return host.tick(); } };
+    bh.steppable = code => BH.steppable(code, waitable);
     bh.note = text => push('// ' + text);
     bh.setRecorded = lines => { rec.length = 0; lines.forEach(l => rec.push(l)); if (host.changed) host.changed(); };
     bh.clearRecorded = () => { rec.length = 0; if (host.changed) host.changed(); };
@@ -3963,9 +4066,12 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     def('undo', () => { if (!model.undo()) throw new Error('没有可撤销的操作'); });
     def('redo', () => { if (!model.redo()) throw new Error('没有可重做的操作'); });
 
-    bh.run = async function (code) {
-      const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-      return new AsyncFunction('bh', 'V', code)(bh, V);
+    // opts.stepping: the host draws after each command (host.tick), see BH.steppable
+    bh.run = async function (code, opts) {
+      const on = !!(opts && opts.stepping && host.tick);
+      const fn = new AsyncFunction('bh', 'V', on ? bh.steppable(code) : code);
+      stepping = on; undrawn = false;
+      try { return await fn(bh, V); } finally { stepping = false; }
     };
     return bh;
   };
@@ -4099,7 +4205,19 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
   // pick caches
   const PK = { verts: [], edges: [], faces: [], gpts: [], gcurves: [] };
 
+  // the polylines of the block edges as they are drawn. Following an edge over its curve or surface is the expensive
+  // part of drawing the blocks, so a polyline is kept as long as the end points and the association of its edge stay
+  // the same; a change of the geometry drops them all
+  const lineCache = new Map();
+  function edgeLine(k) {
+    const [a, b] = parseKey(k), sig = model.vp(a).join() + ';' + model.vp(b).join() + ';' + JSON.stringify(model.st.eA[k] || 0);
+    let c = lineCache.get(k);
+    if (!c || c.sig !== sig) { c = { sig, pl: model.edgePolyline(k, 24) }; lineCache.set(k, c); }
+    return c.pl;
+  }
+
   function rebuildGeom() {
+    lineCache.clear();
     for (const k of ['gs', 'gc', 'gp']) clearGroup(Gr[k]);
     const g = model.geom;
     for (const s of g.surfaces) {
@@ -4136,7 +4254,7 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     const ep = [], ec = [], np = [], vset = new Set();
     for (const [k, e] of D.edges) {
       if (e.blocks.length && !e.blocks.some(blockVisible)) continue;
-      const pl = model.edgePolyline(k, 24), a = st.eA[k], c = rgb(a ? ACOL[a.t] : ACOL.none);
+      const pl = edgeLine(k), a = st.eA[k], c = rgb(a ? ACOL[a.t] : ACOL.none);
       PK.edges.push({ key: k, pl });
       for (let i = 0; i + 1 < pl.length; i++) { ep.push(pl[i], pl[i + 1]); ec.push(c, c); }
       vset.add(e.a); vset.add(e.b);
@@ -4157,6 +4275,7 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
       vp.push(v.p); vc.push(rgb(v.a ? ACOL[v.a.t] : ACOL.none));
     }
     if (vp.length) Gr.tv.add(new THREE.Points(bufGeo(vp, vc), M.tv));
+    if (lineCache.size > 2 * D.edges.size + 500) for (const k of [...lineCache.keys()]) if (!D.edges.has(k)) lineCache.delete(k);
     applyShow();
   }
 
@@ -4218,7 +4337,7 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     for (const s of sel) {
       if (s.type === 'tv' && st.verts[s.id]) pts.push(st.verts[s.id].p);
       else if (s.type === 'gp') pts.push(model.geom.points[s.id].p);
-      else if (s.type === 'te' && D.edges.has(s.id)) Gr.hl.add(new THREE.Line(bufGeo(model.edgePolyline(s.id, 24)), M.hlLine));
+      else if (s.type === 'te' && D.edges.has(s.id)) Gr.hl.add(new THREE.Line(bufGeo(edgeLine(s.id)), M.hlLine));
       else if (s.type === 'gc') Gr.hl.add(new THREE.Line(bufGeo(model.geom.curves[s.id].pts), M.hlLine));
       else if (s.type === 'tf' && D.faces.has(s.id)) quad(D.faces.get(s.id).loop.map(v => st.verts[v].p));
       else if (s.type === 'tb' && st.blocks[s.id]) for (const f of BH.FACES) quad(f.map(i => st.verts[st.blocks[s.id].v[i]].p));
@@ -4459,7 +4578,7 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     for (const k of D.edges.keys()) {
       const isNew = !pe.has(k);
       if (isNew && cutOnly && parseKey(k).some(v => prev.verts[v])) continue;
-      if (isNew || !same(prev.eA[k], st.eA[k])) d.lines.push(model.edgePolyline(k, 24));
+      if (isNew || !same(prev.eA[k], st.eA[k])) d.lines.push(edgeLine(k));
     }
     for (const id in st.verts) { const a = st.verts[id], b = prev.verts[id]; if (!b || V.dist(a.p, b.p) > 1e-12 || !same(a.a, b.a)) d.pts.push(a.p); }
     for (const [k, f] of D.faces) if (st.fA[k] != null && prev.fA[k] !== st.fA[k]) d.quads.push(f.loop.map(v => st.verts[v].p));
@@ -4512,6 +4631,7 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     bar.classList.toggle('past', viewingPast());
   }
   function playbackGuard() {
+    if (scriptBusy) { log('脚本正在运行，等它结束后再操作', true); return true; }
     if (!viewingPast()) return false;
     log('正在查看第 ' + (play.idx + 1) + ' 步的回放：先点“末步”回到最新状态，或点“从此步继续”', true);
     return true;
@@ -4565,7 +4685,8 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     print(text) { scriptOut.push(text); $('scriptOut').textContent = scriptOut.join('\n'); },
     reset() { sel.length = 0; hidden.clear(); rebuildGeom(); },
     geometryChanged() { for (let i = sel.length - 1; i >= 0; i--) if (sel[i].type === 'gs' || sel[i].type === 'gc') sel.splice(i, 1); rebuildGeom(); },
-    step(line, name) { pushStep(line, name); },
+    step(line, name) { pushStep(line, name); if (scriptBusy) live.n++; },
+    tick: () => scriptTick(),
     changed() { const t = $('scriptRec'); t.value = api.recorded.join('\n'); t.scrollTop = t.scrollHeight; }
   });
 
@@ -4786,29 +4907,68 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
   }
 
   // ------------------------------------------------------------------ scripts
+  // While a script runs the view follows it: after each command the script API calls host.tick (see BH.steppable in
+  // script.js). The tick draws the model as it is now, marks what the command changed the way the step playback does,
+  // shows which step is running and waits until the browser has painted. Everything that could change the model under
+  // the running script is locked meanwhile; turning, panning and zooming the view stay available.
   let scriptBusy = false;
+  const live = { n: 0, mesh: null, spent: 0 };   // commands done in this run, the mesh on screen, time spent drawing
+  // resolves after the next paint
+  const nextPaint = () => new Promise(res => {
+    const t = setTimeout(res, 200);
+    requestAnimationFrame(() => setTimeout(() => { clearTimeout(t); res(); }, 0));
+  });
+  function setBusy(on) {
+    scriptBusy = on;
+    document.body.classList.toggle('busy', on);
+    document.querySelectorAll('#left, #right, #playbar, #filters, #bar button:not([data-view]), #bar label').forEach(el => { el.inert = on; });
+  }
+  function showProgress() {
+    const s = play.steps[play.steps.length - 1], st = $('status');
+    st.className = 'busy';
+    st.textContent = '正在执行第 ' + (live.n + 1) + ' 步…' + (live.n && s ? '　已完成第 ' + live.n + ' 步：' + (STEPNAME[s.name] || s.name) : '') + '    ｜ ' + counts();
+  }
+  async function scriptTick() {
+    if (document.hidden) return;   // nobody sees the page and it gets no frames: do not spend time drawing
+    const t0 = performance.now(), i = play.steps.length - 1;
+    try {
+      if (i >= 0) { play.active = true; play.diff = stepDiff(i); }
+      for (const b of [...hidden]) if (!model.st.blocks[b]) hidden.delete(b);
+      rebuildTopo();
+      if (model.mesh !== live.mesh) { live.mesh = model.mesh; rebuildMesh(); }
+      refreshSel();
+      showProgress();
+    } catch (e) { console.error(e); }   // a drawing problem must not stop the script
+    await nextPaint();
+    live.spent += performance.now() - t0;
+  }
   async function runScript(code) {
     if (scriptBusy) return false;
-    scriptBusy = true;
     stopPlay();
     if (viewingPast()) showStep(play.steps.length - 1);
     play.active = false; play.diff = null;
     scriptOut.length = 0; $('scriptOut').textContent = '';
-    const t0 = performance.now();
+    setBusy(true);
+    live.n = 0; live.mesh = model.mesh; live.spent = 0;
+    const t0 = performance.now(), sec = ms => (ms / 1000).toFixed(2) + ' s';
     let ok = true;
     try {
-      await api.run(code);
+      showProgress(); if (!document.hidden) await nextPaint();
+      await api.run(code, { stepping: true });
+      play.active = false; play.diff = null;
       refreshAll(); setView('fit');
-      log('脚本运行完成，用时 ' + ((performance.now() - t0) / 1000).toFixed(2) + ' s');
+      log('脚本运行完成，用时 ' + sec(performance.now() - t0) + '（共 ' + live.n + ' 步，其中逐步显示 ' + sec(live.spent) + '）');
     } catch (e) {
       ok = false;
       const m = /<anonymous>:(\d+):\d+/.exec(e.stack || '');
       const where = m ? '（脚本第 ' + (+m[1] - 2) + ' 行）' : '';
       scriptOut.push('错误' + where + '：' + e.message); $('scriptOut').textContent = scriptOut.join('\n');
+      play.active = false; play.diff = null;
       refreshAll();
       log('脚本出错' + where + '：' + e.message, true);
+    } finally {
+      setBusy(false);
     }
-    scriptBusy = false;
     return ok;
   }
 
@@ -4856,6 +5016,7 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     }
   }
   async function importFiles(files) {
+    if (playbackGuard()) return;
     for (const f of files) {
       try { fileCache[f.name] = new Uint8Array(await f.arrayBuffer()); await api.importStep(f.name); }
       catch (e) { log('导入 ' + f.name + ' 失败：' + e.message, true); }
@@ -4953,7 +5114,7 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
       const [x, y] = xy(e);
       try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* synthetic events have no capture */ }
       drag = { x0: x, y0: y, x, y, btn: e.button, shift: e.shiftKey, moved: false, mode: null };
-      if (e.button === 0 && $('ckDrag').checked) {
+      if (e.button === 0 && $('ckDrag').checked && !scriptBusy) {
         const v = pickPoint(PK.verts, x, y, 10);
         if (v) { drag.mode = 'vert'; drag.vid = v.id; drag.orig = model.vp(v.id).slice(); }
       }
@@ -4988,7 +5149,7 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
         const p = model.st.verts[d.vid].p.slice();
         model.st.verts[d.vid].p = d.orig;
         run('拖动顶点 N' + d.vid, () => { api.moveVertex('N' + d.vid, p, false); });
-      } else if (!d.moved && d.btn === 0) {
+      } else if (!d.moved && d.btn === 0 && !scriptBusy) {
         const it = pick(d.x0, d.y0);
         if (it) toggleSel(it); else if (!e.ctrlKey) clearSel();
       }
@@ -5002,6 +5163,7 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
     }, { passive: false });
     window.addEventListener('keydown', e => {
       if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+      if (scriptBusy) { if (e.key.toLowerCase() === 'f') setView('fit'); return; }   // a running script: only the view may change
       if (e.ctrlKey && e.key.toLowerCase() === 'z') { if (!e.repeat) $('btnUndo').click(); e.preventDefault(); }
       else if (e.ctrlKey && e.key.toLowerCase() === 'y') { if (!e.repeat) $('btnRedo').click(); e.preventDefault(); }
       else if (e.key === 'Escape') { $('help').hidden = true; clearSel(); }
@@ -5024,6 +5186,7 @@ window.BH_SCRIPTS={"01_带孔方块.js": "// 带圆孔方块 bh_hollow_box.step�
   window.BHApp = {
     model, sel, show, filt, hidden, view, cam, OPS, api, runScript, play, showStep, togglePlay, continueFromStep, importBytes, loadSession, setView, updateCamera, refreshAll, rebuildMesh, pick, toScreen, toggleSel, clearSel,
     get lastDownload() { return lastDownload; },
+    get busy() { return scriptBusy; },
     render() { renderer.render(scene, camera); }
   };
   window.dispatchEvent(new Event('bh-ready'));

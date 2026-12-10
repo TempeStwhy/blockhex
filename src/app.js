@@ -124,7 +124,19 @@
   // pick caches
   const PK = { verts: [], edges: [], faces: [], gpts: [], gcurves: [] };
 
+  // the polylines of the block edges as they are drawn. Following an edge over its curve or surface is the expensive
+  // part of drawing the blocks, so a polyline is kept as long as the end points and the association of its edge stay
+  // the same; a change of the geometry drops them all
+  const lineCache = new Map();
+  function edgeLine(k) {
+    const [a, b] = parseKey(k), sig = model.vp(a).join() + ';' + model.vp(b).join() + ';' + JSON.stringify(model.st.eA[k] || 0);
+    let c = lineCache.get(k);
+    if (!c || c.sig !== sig) { c = { sig, pl: model.edgePolyline(k, 24) }; lineCache.set(k, c); }
+    return c.pl;
+  }
+
   function rebuildGeom() {
+    lineCache.clear();
     for (const k of ['gs', 'gc', 'gp']) clearGroup(Gr[k]);
     const g = model.geom;
     for (const s of g.surfaces) {
@@ -161,7 +173,7 @@
     const ep = [], ec = [], np = [], vset = new Set();
     for (const [k, e] of D.edges) {
       if (e.blocks.length && !e.blocks.some(blockVisible)) continue;
-      const pl = model.edgePolyline(k, 24), a = st.eA[k], c = rgb(a ? ACOL[a.t] : ACOL.none);
+      const pl = edgeLine(k), a = st.eA[k], c = rgb(a ? ACOL[a.t] : ACOL.none);
       PK.edges.push({ key: k, pl });
       for (let i = 0; i + 1 < pl.length; i++) { ep.push(pl[i], pl[i + 1]); ec.push(c, c); }
       vset.add(e.a); vset.add(e.b);
@@ -182,6 +194,7 @@
       vp.push(v.p); vc.push(rgb(v.a ? ACOL[v.a.t] : ACOL.none));
     }
     if (vp.length) Gr.tv.add(new THREE.Points(bufGeo(vp, vc), M.tv));
+    if (lineCache.size > 2 * D.edges.size + 500) for (const k of [...lineCache.keys()]) if (!D.edges.has(k)) lineCache.delete(k);
     applyShow();
   }
 
@@ -243,7 +256,7 @@
     for (const s of sel) {
       if (s.type === 'tv' && st.verts[s.id]) pts.push(st.verts[s.id].p);
       else if (s.type === 'gp') pts.push(model.geom.points[s.id].p);
-      else if (s.type === 'te' && D.edges.has(s.id)) Gr.hl.add(new THREE.Line(bufGeo(model.edgePolyline(s.id, 24)), M.hlLine));
+      else if (s.type === 'te' && D.edges.has(s.id)) Gr.hl.add(new THREE.Line(bufGeo(edgeLine(s.id)), M.hlLine));
       else if (s.type === 'gc') Gr.hl.add(new THREE.Line(bufGeo(model.geom.curves[s.id].pts), M.hlLine));
       else if (s.type === 'tf' && D.faces.has(s.id)) quad(D.faces.get(s.id).loop.map(v => st.verts[v].p));
       else if (s.type === 'tb' && st.blocks[s.id]) for (const f of BH.FACES) quad(f.map(i => st.verts[st.blocks[s.id].v[i]].p));
@@ -484,7 +497,7 @@
     for (const k of D.edges.keys()) {
       const isNew = !pe.has(k);
       if (isNew && cutOnly && parseKey(k).some(v => prev.verts[v])) continue;
-      if (isNew || !same(prev.eA[k], st.eA[k])) d.lines.push(model.edgePolyline(k, 24));
+      if (isNew || !same(prev.eA[k], st.eA[k])) d.lines.push(edgeLine(k));
     }
     for (const id in st.verts) { const a = st.verts[id], b = prev.verts[id]; if (!b || V.dist(a.p, b.p) > 1e-12 || !same(a.a, b.a)) d.pts.push(a.p); }
     for (const [k, f] of D.faces) if (st.fA[k] != null && prev.fA[k] !== st.fA[k]) d.quads.push(f.loop.map(v => st.verts[v].p));
@@ -537,6 +550,7 @@
     bar.classList.toggle('past', viewingPast());
   }
   function playbackGuard() {
+    if (scriptBusy) { log('脚本正在运行，等它结束后再操作', true); return true; }
     if (!viewingPast()) return false;
     log('正在查看第 ' + (play.idx + 1) + ' 步的回放：先点“末步”回到最新状态，或点“从此步继续”', true);
     return true;
@@ -590,7 +604,8 @@
     print(text) { scriptOut.push(text); $('scriptOut').textContent = scriptOut.join('\n'); },
     reset() { sel.length = 0; hidden.clear(); rebuildGeom(); },
     geometryChanged() { for (let i = sel.length - 1; i >= 0; i--) if (sel[i].type === 'gs' || sel[i].type === 'gc') sel.splice(i, 1); rebuildGeom(); },
-    step(line, name) { pushStep(line, name); },
+    step(line, name) { pushStep(line, name); if (scriptBusy) live.n++; },
+    tick: () => scriptTick(),
     changed() { const t = $('scriptRec'); t.value = api.recorded.join('\n'); t.scrollTop = t.scrollHeight; }
   });
 
@@ -811,29 +826,68 @@
   }
 
   // ------------------------------------------------------------------ scripts
+  // While a script runs the view follows it: after each command the script API calls host.tick (see BH.steppable in
+  // script.js). The tick draws the model as it is now, marks what the command changed the way the step playback does,
+  // shows which step is running and waits until the browser has painted. Everything that could change the model under
+  // the running script is locked meanwhile; turning, panning and zooming the view stay available.
   let scriptBusy = false;
+  const live = { n: 0, mesh: null, spent: 0 };   // commands done in this run, the mesh on screen, time spent drawing
+  // resolves after the next paint
+  const nextPaint = () => new Promise(res => {
+    const t = setTimeout(res, 200);
+    requestAnimationFrame(() => setTimeout(() => { clearTimeout(t); res(); }, 0));
+  });
+  function setBusy(on) {
+    scriptBusy = on;
+    document.body.classList.toggle('busy', on);
+    document.querySelectorAll('#left, #right, #playbar, #filters, #bar button:not([data-view]), #bar label').forEach(el => { el.inert = on; });
+  }
+  function showProgress() {
+    const s = play.steps[play.steps.length - 1], st = $('status');
+    st.className = 'busy';
+    st.textContent = '正在执行第 ' + (live.n + 1) + ' 步…' + (live.n && s ? '　已完成第 ' + live.n + ' 步：' + (STEPNAME[s.name] || s.name) : '') + '    ｜ ' + counts();
+  }
+  async function scriptTick() {
+    if (document.hidden) return;   // nobody sees the page and it gets no frames: do not spend time drawing
+    const t0 = performance.now(), i = play.steps.length - 1;
+    try {
+      if (i >= 0) { play.active = true; play.diff = stepDiff(i); }
+      for (const b of [...hidden]) if (!model.st.blocks[b]) hidden.delete(b);
+      rebuildTopo();
+      if (model.mesh !== live.mesh) { live.mesh = model.mesh; rebuildMesh(); }
+      refreshSel();
+      showProgress();
+    } catch (e) { console.error(e); }   // a drawing problem must not stop the script
+    await nextPaint();
+    live.spent += performance.now() - t0;
+  }
   async function runScript(code) {
     if (scriptBusy) return false;
-    scriptBusy = true;
     stopPlay();
     if (viewingPast()) showStep(play.steps.length - 1);
     play.active = false; play.diff = null;
     scriptOut.length = 0; $('scriptOut').textContent = '';
-    const t0 = performance.now();
+    setBusy(true);
+    live.n = 0; live.mesh = model.mesh; live.spent = 0;
+    const t0 = performance.now(), sec = ms => (ms / 1000).toFixed(2) + ' s';
     let ok = true;
     try {
-      await api.run(code);
+      showProgress(); if (!document.hidden) await nextPaint();
+      await api.run(code, { stepping: true });
+      play.active = false; play.diff = null;
       refreshAll(); setView('fit');
-      log('脚本运行完成，用时 ' + ((performance.now() - t0) / 1000).toFixed(2) + ' s');
+      log('脚本运行完成，用时 ' + sec(performance.now() - t0) + '（共 ' + live.n + ' 步，其中逐步显示 ' + sec(live.spent) + '）');
     } catch (e) {
       ok = false;
       const m = /<anonymous>:(\d+):\d+/.exec(e.stack || '');
       const where = m ? '（脚本第 ' + (+m[1] - 2) + ' 行）' : '';
       scriptOut.push('错误' + where + '：' + e.message); $('scriptOut').textContent = scriptOut.join('\n');
+      play.active = false; play.diff = null;
       refreshAll();
       log('脚本出错' + where + '：' + e.message, true);
+    } finally {
+      setBusy(false);
     }
-    scriptBusy = false;
     return ok;
   }
 
@@ -881,6 +935,7 @@
     }
   }
   async function importFiles(files) {
+    if (playbackGuard()) return;
     for (const f of files) {
       try { fileCache[f.name] = new Uint8Array(await f.arrayBuffer()); await api.importStep(f.name); }
       catch (e) { log('导入 ' + f.name + ' 失败：' + e.message, true); }
@@ -978,7 +1033,7 @@
       const [x, y] = xy(e);
       try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* synthetic events have no capture */ }
       drag = { x0: x, y0: y, x, y, btn: e.button, shift: e.shiftKey, moved: false, mode: null };
-      if (e.button === 0 && $('ckDrag').checked) {
+      if (e.button === 0 && $('ckDrag').checked && !scriptBusy) {
         const v = pickPoint(PK.verts, x, y, 10);
         if (v) { drag.mode = 'vert'; drag.vid = v.id; drag.orig = model.vp(v.id).slice(); }
       }
@@ -1013,7 +1068,7 @@
         const p = model.st.verts[d.vid].p.slice();
         model.st.verts[d.vid].p = d.orig;
         run('拖动顶点 N' + d.vid, () => { api.moveVertex('N' + d.vid, p, false); });
-      } else if (!d.moved && d.btn === 0) {
+      } else if (!d.moved && d.btn === 0 && !scriptBusy) {
         const it = pick(d.x0, d.y0);
         if (it) toggleSel(it); else if (!e.ctrlKey) clearSel();
       }
@@ -1027,6 +1082,7 @@
     }, { passive: false });
     window.addEventListener('keydown', e => {
       if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+      if (scriptBusy) { if (e.key.toLowerCase() === 'f') setView('fit'); return; }   // a running script: only the view may change
       if (e.ctrlKey && e.key.toLowerCase() === 'z') { if (!e.repeat) $('btnUndo').click(); e.preventDefault(); }
       else if (e.ctrlKey && e.key.toLowerCase() === 'y') { if (!e.repeat) $('btnRedo').click(); e.preventDefault(); }
       else if (e.key === 'Escape') { $('help').hidden = true; clearSel(); }
@@ -1049,6 +1105,7 @@
   window.BHApp = {
     model, sel, show, filt, hidden, view, cam, OPS, api, runScript, play, showStep, togglePlay, continueFromStep, importBytes, loadSession, setView, updateCamera, refreshAll, rebuildMesh, pick, toScreen, toggleSel, clearSel,
     get lastDownload() { return lastDownload; },
+    get busy() { return scriptBusy; },
     render() { renderer.render(scene, camera); }
   };
   window.dispatchEvent(new Event('bh-ready'));
