@@ -858,6 +858,14 @@
       if (c.length >= 2) r.push(c.length + ' 条线 → ' + api.joinCurves(c));
       return r.join('，');
     }),
+    // Magix3D: Session > Reinitialiser -> Context::clearSession() empties geometry, topology, mesh, groups and the command history
+    opNew: () => {
+      const n = model.geom.solids.length + model.geom.surfaces.length + Object.keys(model.st.blocks).length + Object.keys(model.st.verts).length;
+      if (n && !confirm('新建会话会清空当前的几何、分块、网格和操作记录，且不能撤销。继续吗？')) return;
+      stopPlay(); api.reset(); api.setRecorded([]);
+      play.steps.length = 0; play.idx = 0; play.active = false; play.diff = null;
+      refreshAll(); updatePlayBar(true); log('已新建会话');
+    },
     opClearGeom: () => { if (playbackGuard()) return; api.clearGeometry(); refreshAll(); log('已清空几何，原有的几何关联和撤销记录一并清除'); }
   };
 
@@ -1018,7 +1026,7 @@
   // One ribbon per tab, in groups of [kind, id, label, icon]. Kind t opens the task <div data-task=id> of the tab in the
   // floating panel, o runs OPS[id] directly, b only creates a button with that element id (bound in bind()).
   const RIBBON = {
-    file: [['几何', [['b', 'btnImport', '导入几何', 'import'], ['o', 'opClearGeom', '清空几何', 'clear']]], ['会话', [['b', 'btnOpen', '打开会话', 'open'], ['b', 'btnSave', '保存会话', 'save']]],
+    file: [['会话', [['o', 'opNew', '新建会话', 'new'], ['b', 'btnOpen', '打开会话', 'open'], ['b', 'btnSave', '保存会话', 'save']]],
       ['帮助', [['t', 'start', '开始', 'start'], ['b', 'btnHelp', '操作说明', 'help']]]],
     geom: [['导入', [['t', 'import', '导入', 'import']]], ['编辑', [['t', 'join', '合并面/线', 'join']]], ['显示', [['t', 'display', '显示', 'display']]]],
     block: [['创建', [['t', 'create', '创建块', 'create'], ['t', 'extrude', '拉伸', 'extrude']]], ['切分', [['t', 'split', '切分', 'split'], ['t', 'ogrid', 'O型切分', 'ogrid']]],
@@ -1084,7 +1092,7 @@
   function bind() {
     buildRibbon();
     for (const id in OPS) { const el = $(id); if (el) el.addEventListener('click', OPS[id]); }
-    $('btnImport').onclick = OPS.opImport; $('btnSave').onclick = saveSession; $('btnOpen').onclick = OPS.opOpen;
+    $('btnSave').onclick = saveSession; $('btnOpen').onclick = OPS.opOpen;
     $('btnUndo').onclick = () => { if (!playbackGuard() && model.undoStack.length) { api.undo(); refreshAll(); log('撤销'); } };
     $('btnRedo').onclick = () => { if (!playbackGuard() && model.redoStack.length) { api.redo(); refreshAll(); log('重做'); } };
     $('btnHelp').onclick = () => { $('help').hidden = false; };
