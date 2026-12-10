@@ -1,0 +1,4 @@
+// resources of BlockHex.exe: icon, manifest, and the packed page (copied next to this file by build.sh)
+1 ICON "app.ico"
+1 24 "app.manifest"
+100 RCDATA "page.html"
