@@ -516,7 +516,7 @@
       const k = /^正在执行第 (\d+) 步/.exec(gid('status').textContent);
       if (!k || (seen.length && seen[seen.length - 1].n === +k[1])) return;
       const d = A.play.active && A.play.diff;
-      seen.push({ n: +k[1], frames, blocks: Object.keys(m.st.blocks).length, steps: A.play.steps.length, hl: d ? d.lines.length + d.pts.length + d.quads.length : 0, busy: A.busy && document.body.classList.contains('busy') && gid('left').inert && gid('btnUndo').inert && !document.querySelector('[data-view=fit]').inert, mesh: !!m.mesh });
+      seen.push({ n: +k[1], frames, blocks: Object.keys(m.st.blocks).length, steps: A.play.steps.length, hl: d ? d.lines.length + d.pts.length + d.quads.length : 0, busy: A.busy && document.body.classList.contains('busy') && gid('taskPanel').inert && gid('ribbon').inert && gid('btnUndo').inert && !document.querySelector('[data-view=fit]').inert && !gid('tabs').inert, mesh: !!m.mesh });
       if (+k[1] === 4) { A.OPS.opMesh(); blocked = lastLog() + ' / 网格 ' + !!m.mesh; }
     });
     mo.observe(gid('status'), { childList: true, characterData: true, subtree: true });
@@ -529,7 +529,7 @@
     ok('建块、O 型切分、关联这几步标出了改动', [3, 4, 6].every(i => seen[i].hl > 0), seen.map(s => s.hl).join());
     ok('运行期间界面锁住，视图按钮可用', seen.every(s => s.busy), seen.map(s => +s.busy).join(''));
     ok('运行期间的界面操作被拦住', blocked.includes('脚本正在运行') && blocked.endsWith('false'), blocked);
-    ok('结束后解锁，结果不变', !document.body.classList.contains('busy') && !gid('left').inert && !gid('btnUndo').inert && m.mesh.ne === 2000 && m.mesh.nn === 2640 && A.play.steps.length === 8 && !A.play.active, lastLog());
+    ok('结束后解锁，结果不变', !document.body.classList.contains('busy') && !gid('taskPanel').inert && !gid('ribbon').inert && !gid('btnUndo').inert && m.mesh.ne === 2000 && m.mesh.nn === 2640 && A.play.steps.length === 8 && !A.play.active, lastLog());
     ok('完成信息里有步数和逐步显示的耗时', /共 8 步，其中逐步显示 [\d.]+ s/.test(lastLog()) && gid('status').className === '', lastLog());
 
     // 3 commands inside an ordinary callback cannot wait: they show up together at the next command that can
@@ -539,13 +539,79 @@
 
     // 4 an error: the line number is that of the script as written, the interface is unlocked again
     good = await A.runScript('bh.reset();\nbh.block([0, 0, 0], [1, 1, 1]);\nbh.deleteBlocks(["B99"]);\nbh.mesh();');
-    ok('出错时报原脚本的行号并解锁', !good && lastLog().includes('脚本第 3 行') && !document.body.classList.contains('busy') && !gid('left').inert && !A.play.active, lastLog());
+    ok('出错时报原脚本的行号并解锁', !good && lastLog().includes('脚本第 3 行') && !document.body.classList.contains('busy') && !gid('taskPanel').inert && !gid('ribbon').inert && !A.play.active, lastLog());
     A.OPS.opMesh();
     ok('出错后可以继续操作', !!m.mesh && m.mesh.ne > 0, lastLog());
     const n0 = A.play.steps.length;
     good = await A.runScript('bh.reset();\nbh.block([0, 0, 0], [1, 1, 1]);\nbh.mesh(;');
     ok('语法错误照旧报错，一条命令也不执行', !good && !A.busy && A.play.steps.length === n0 && lastLog().includes('脚本出错'), lastLog());
     mo.disconnect(); counting = false;
+  };
+  // ribbon, task panel, model manager (desktop-style layout)
+  S.layout = async function () {
+    const ok = (name, cond, info) => say((cond ? 'PASS ' : 'FAIL ') + name + '  [' + (info === undefined ? '' : info) + ']');
+    const q = s => document.querySelector(s), qa = s => [...document.querySelectorAll(s)], vis = el => !!el && el.getClientRects().length > 0;
+    const tabs = qa('#tabs button').map(b => b.dataset.tab);
+    ok('10 个页签，每个都有功能区和面板', tabs.length === 10 && tabs.every(t => q('[data-ribbon=' + t + ']') && q('[data-panel=' + t + ']')), tabs.join(' '));
+    // every operation button can be reached: it is in a task that has a ribbon button, or is a ribbon button itself
+    const lost = [], hiddenOps = [];
+    for (const id in A.OPS) {
+      const el = document.getElementById(id);
+      if (!el) { if (!['opImport', 'opOpen', 'opSave'].includes(id) && !qa('#ribbon .rb').length) lost.push(id); continue; }
+      const task = el.closest('[data-task]'), tab = el.closest('[data-panel]');
+      if (!task || !tab || !q('[data-ribbon=' + tab.dataset.panel + '] [data-task=' + task.dataset.task + ']')) { lost.push(id); continue; }
+      q('#tabs [data-tab=' + tab.dataset.panel + ']').click();
+      q('[data-ribbon=' + tab.dataset.panel + '] [data-task=' + task.dataset.task + ']').click();
+      if (!vis(el) || q('#taskTitle').textContent !== task.dataset.title) hiddenOps.push(id);
+    }
+    ok('每个操作按钮都能从功能区打开', !lost.length && !hiddenOps.length, Object.keys(A.OPS).length + ' 个操作；找不到 ' + lost.join(',') + '；打不开 ' + hiddenOps.join(','));
+    const inputs = qa('#taskPanel input, #taskPanel select, #taskPanel textarea').filter(e => !e.closest('[data-task]') && !e.closest('.always'));
+    ok('面板里没有游离在任务之外的输入', !inputs.length, inputs.map(e => e.id).join(','));
+    q('#tabs [data-tab=block]').click(); q('[data-ribbon=block] [data-task=create]').click();
+    ok('分块页：只显示分块功能区，“创建块”面板只有建块的按钮', vis(q('[data-ribbon=block]')) && !vis(q('[data-ribbon=geom]')) && vis(q('#opBlockOnSolid')) && !vis(q('#opSplit')) && q('#taskTitle').textContent === '创建块', q('#taskTitle').textContent);
+    q('[data-ribbon=block] [data-task=split]').click();
+    ok('点功能区“切分”：面板换成切分', vis(q('#opSplit')) && !vis(q('#opBlockOnSolid')) && q('[data-ribbon=block] [data-task=split]').classList.contains('on'), q('#taskTitle').textContent);
+    q('#tabs [data-tab=mesh]').click(); q('#tabs [data-tab=block]').click();
+    ok('换页再回来保持上次的任务', vis(q('#opSplit')), q('#taskTitle').textContent);
+    q('#btnTaskClose').click();
+    const closed = !vis(q('#taskPanel'));
+    q('[data-ribbon=block] [data-task=ogrid]').click();
+    ok('关闭面板后点功能区重新打开', closed && vis(q('#opOgrid')), q('#taskTitle').textContent);
+    q('#btnTaskMin').click();
+    const min = !vis(q('#opOgrid')) && vis(q('#taskTitle'));
+    q('#btnTaskShow').click();
+    ok('折叠 / 展开面板', min && vis(q('#opOgrid')));
+
+    // ribbon buttons that act directly, and the model manager
+    await A.api.importStep('bh_hollow_box.step');
+    A.OPS.opBlockOnSolid();
+    A.api.split(A.api.edgeAt([0.5, 0, 0]), 0.5);
+    A.api.setGroup([A.api.blockAt([0.25, 0.5, 0.5])], 'left'); A.api.setGroup([A.api.faceAt([0, 0.5, 0.5])], 'inlet');
+    A.refreshAll();
+    q('#tabs [data-tab=mesh]').click();
+    qa('[data-ribbon=mesh] .rb')[0].click();
+    const t = id => document.getElementById(id).textContent;
+    ok('功能区“六面体”直接生成网格', !!m.mesh && m.mesh.ne > 0 && /生成网格/.test(lastLog()), lastLog());
+    ok('模型管理器的数量', t('tnSolid') === '1' && t('tnSurf') === String(m.geom.surfaces.length) && t('tnBlock') === '2' && t('tnVert') === '12' && t('tnHex') === String(m.mesh.ne) && t('tnNode') === String(m.mesh.nn) && t('tnGroup') === '2',
+      ['tnSolid', 'tnSurf', 'tnCurve', 'tnPoint', 'tnBlock', 'tnFace', 'tnEdge', 'tnVert', 'tnHex', 'tnNode', 'tnGroup'].map(t).join(' '));
+    const gl = qa('#groupList div');
+    gl.find(d => d.firstChild.textContent === 'inlet').click();
+    ok('点分组选中该组的实体', gl.length === 2 && A.sel.length === 1 && A.sel[0].type === 'tf', gl.map(d => d.textContent).join(' | '));
+    const ck = q('#tree [data-show=tf]'); ck.click();
+    const off = A.show.tf === false; ck.click();
+    ok('模型管理器的显示开关', off && A.show.tf === true);
+    q('[data-side=info]').click();
+    ok('信息页显示所选实体', vis(q('#info')) && !vis(q('#log')) && /块面/.test(q('#info').textContent), q('#info').textContent.replace(/\n/g, ' / '));
+    q('[data-side=log]').click();
+    ok('状态栏：左边是消息，右边是数量', /网格/.test(q('#stCounts').textContent) && q('#status').textContent.length > 0 && !/几何：体/.test(q('#status').textContent), q('#stCounts').textContent);
+    q('#btnHelp').click();
+    const helpOn = vis(q('#help .box')); q('#btnHelpClose').click();
+    ok('文件页的“操作说明”', helpOn && !vis(q('#help .box')));
+    const tr = q('#triad').getContext('2d').getImageData(0, 0, q('#triad').width, q('#triad').height).data;
+    let painted = 0; for (let i = 3; i < tr.length; i += 4) if (tr[i]) painted++;
+    ok('右下角坐标轴已绘制', painted > 500, painted + ' px');
+    const r = q('#view').getBoundingClientRect(), d = q('#dock').getBoundingClientRect();
+    ok('面板浮在视图左上角，不挤占视图', d.left >= r.left && d.left - r.left < 20 && q('#cv').getBoundingClientRect().width === r.width, Math.round(r.width) + ' × ' + Math.round(r.height));
   };
   (S[prm.auto] || (async () => say('no scenario')))().catch(e => say('EXCEPTION ' + (e.stack || e))).then(() => { say('END'); A.render(); document.title = 'DONE'; });
 })();

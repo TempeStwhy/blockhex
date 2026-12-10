@@ -21,7 +21,8 @@
     $('log').prepend(d);
     const st = $('status');
     st.className = err ? 'err' : '';
-    st.textContent = (err ? '错误：' : '') + msg + '    ｜ ' + counts();
+    st.textContent = (err ? '错误：' : '') + msg;
+    $('stCounts').textContent = counts();
   }
   function counts() {
     const g = model.geom, st = model.st;
@@ -56,7 +57,27 @@
     camera.quaternion.copy(cam.q);
     camera.position.copy(cam.target).add(new THREE.Vector3(0, 0, 1).applyQuaternion(cam.q).multiplyScalar(cam.R * 40));
     camera.updateProjectionMatrix(); camera.updateMatrixWorld(true);
+    drawTriad();
     redraw();
+  }
+  // orientation of the model axes, drawn in the corner of the view
+  function drawTriad() {
+    const cv = $('triad'), dpr = window.devicePixelRatio || 1, S = 96;
+    if (cv.width !== S * dpr) { cv.width = S * dpr; cv.height = S * dpr; }
+    const g = cv.getContext('2d'), ax = camAxes(), c = S / 2, L = 30;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, S, S);
+    g.beginPath(); g.arc(c, c, 44, 0, 2 * Math.PI); g.fillStyle = 'rgba(255,255,255,.38)'; g.fill();
+    g.strokeStyle = 'rgba(120,135,160,.55)'; g.lineWidth = 1; g.stroke();
+    const A = [['X', '#d9480f'], ['Y', '#2b8a3e'], ['Z', '#2f6fd0']].map(([n, col], i) => ({ n, col, x: ax.right.getComponent(i), y: ax.up.getComponent(i), z: -ax.fwd.getComponent(i) }));
+    g.font = 'bold 12px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineCap = 'round';
+    for (const a of A.sort((p, q) => p.z - q.z)) {
+      g.globalAlpha = a.z < -0.2 ? 0.55 : 1;
+      g.beginPath(); g.moveTo(c, c); g.lineTo(c + a.x * L, c - a.y * L); g.strokeStyle = a.col; g.lineWidth = 2.6; g.stroke();
+      g.fillStyle = a.col; g.fillText(a.n, c + a.x * (L + 9), c - a.y * (L + 9));
+    }
+    g.globalAlpha = 1;
+    g.beginPath(); g.arc(c, c, 3, 0, 2 * Math.PI); g.fillStyle = '#3b4a63'; g.fill();
   }
   function resize() {
     const r = $('view').getBoundingClientRect();
@@ -430,7 +451,31 @@
       d.onclick = () => toggleSel({ type: 'tb', id: +id });
       bl.appendChild(d);
     }
+    refreshTree();
     rebuildHighlight();
+  }
+
+  // counts and groups of the model manager on the left
+  function refreshTree() {
+    const g = model.geom, st = model.st, D = model.derive(), set = (id, v) => { $(id).textContent = v; };
+    set('tnSolid', g.solids.length); set('tnSurf', g.surfaces.filter(s => !s.dead).length); set('tnCurve', g.curves.filter(c => !c.dead).length); set('tnPoint', g.points.length);
+    set('tnBlock', Object.keys(st.blocks).length); set('tnFace', D.faces.size); set('tnEdge', D.edges.size); set('tnVert', Object.keys(st.verts).length);
+    set('tnHex', model.mesh ? model.mesh.ne : 0); set('tnNode', model.mesh ? model.mesh.nn : 0);
+    const groups = new Map(), get = n => { if (!groups.has(n)) groups.set(n, { tb: [], tv: [], te: [], tf: [] }); return groups.get(n); };
+    for (const id in st.blocks) for (const n of model.blockGroups(+id)) get(n).tb.push(+id);
+    for (const n in st.grp || {}) { const q = st.grp[n], t = get(n); t.tv.push(...q.v); t.te.push(...q.e); t.tf.push(...q.f); }
+    set('tnGroup', groups.size);
+    const gl = $('groupList'); gl.textContent = '';
+    for (const n of [...groups.keys()].sort()) {
+      const t = groups.get(n), d = document.createElement('div');
+      d.innerHTML = '<span></span><span></span>';
+      d.firstChild.textContent = n;
+      d.lastChild.textContent = [['tb', '块'], ['tf', '面'], ['te', '边'], ['tv', '点']].filter(([k]) => t[k].length).map(([k, s]) => s + ' ' + t[k].length).join(' ');
+      d.title = '点击选中该组的实体';
+      d.onclick = () => { sel.length = 0; for (const k of ['tb', 'tf', 'te', 'tv']) for (const id of t[k]) sel.push({ type: k, id }); refreshSel(); };
+      gl.appendChild(d);
+    }
+    $('docName').textContent = model.sources.map(s => s.name).join('    ');
   }
 
   // distance of the boundary nodes to the geometry, measured once per mesh (a smoothed or regenerated mesh is a new object)
@@ -840,12 +885,13 @@
   function setBusy(on) {
     scriptBusy = on;
     document.body.classList.toggle('busy', on);
-    document.querySelectorAll('#left, #right, #playbar, #filters, #bar button:not([data-view]), #bar label').forEach(el => { el.inert = on; });
+    document.querySelectorAll('#titlebar button, #ribbon, #tree, #selList, #taskPanel, #filters, #playbar').forEach(el => { el.inert = on; });
   }
   function showProgress() {
     const s = play.steps[play.steps.length - 1], st = $('status');
     st.className = 'busy';
-    st.textContent = '正在执行第 ' + (live.n + 1) + ' 步…' + (live.n && s ? '　已完成第 ' + live.n + ' 步：' + (STEPNAME[s.name] || s.name) : '') + '    ｜ ' + counts();
+    st.textContent = '正在执行第 ' + (live.n + 1) + ' 步…' + (live.n && s ? '　已完成第 ' + live.n + ' 步：' + (STEPNAME[s.name] || s.name) : '');
+    $('stCounts').textContent = counts();
   }
   async function scriptTick() {
     if (document.hidden) return;   // nobody sees the page and it gets no frames: do not spend time drawing
@@ -966,8 +1012,75 @@
     } catch (e) { log('打开会话失败：' + e.message, true); }
   }
 
+  // ------------------------------------------------------------------ ribbon and task panel
+  // One ribbon per tab, in groups of [kind, id, label, icon]. Kind t opens the task <div data-task=id> of the tab in the
+  // floating panel, o runs OPS[id] directly, b only creates a button with that element id (bound in bind()).
+  const RIBBON = {
+    file: [['几何', [['b', 'btnImport', '导入几何', 'import'], ['o', 'opClearGeom', '清空几何', 'clear']]], ['会话', [['b', 'btnOpen', '打开会话', 'open'], ['b', 'btnSave', '保存会话', 'save']]],
+      ['帮助', [['t', 'start', '开始', 'start'], ['b', 'btnHelp', '操作说明', 'help']]]],
+    geom: [['导入', [['t', 'import', '导入', 'import']]], ['编辑', [['t', 'join', '合并面/线', 'join']]], ['显示', [['t', 'display', '显示', 'display']]]],
+    block: [['创建', [['t', 'create', '创建块', 'create'], ['t', 'extrude', '拉伸', 'extrude']]], ['切分', [['t', 'split', '切分', 'split'], ['t', 'ogrid', 'O型切分', 'ogrid']]],
+      ['编辑', [['t', 'delete', '删除', 'delete'], ['t', 'merge', '合并', 'merge'], ['t', 'copy', '复制/提取', 'copy']]], ['管理', [['t', 'group', '分组', 'group']]]],
+    twod: [['创建', [['t', 'v2d', '点/边/面', 'v2d']]], ['编辑', [['t', 'ogridf', '面O型切分', 'ogridf'], ['t', 'revolve', '旋转成块', 'revolve']]]],
+    vert: [['位置', [['t', 'coord', '坐标', 'coord'], ['t', 'drag', '拖动', 'drag'], ['t', 'align', '对齐/投影', 'align']]], ['变换', [['t', 'transform', '变换', 'transform']]]],
+    assoc: [['关联', [['t', 'manual', '手动关联', 'manual'], ['t', 'auto', '自动关联', 'auto']]]],
+    disc: [['离散', [['t', 'count', '段数', 'count'], ['t', 'law', '分布律', 'law']]]],
+    mesh: [['体网格', [['o', 'opMesh', '六面体', 'mesh'], ['o', 'opMeshClear', '清除', 'meshclear'], ['t', 'generate', '生成/光顺', 'smooth']]], ['检查', [['t', 'quality', '质量', 'quality'], ['t', 'clip', '剖切', 'clip']]]],
+    export: [['结构', [['t', 'bdf', 'BDF/VTK', 'bdf']]], ['流体', [['t', 'cfd', 'MSH/CGNS', 'cfd']]], ['会话', [['t', 'session', '会话', 'save']]]],
+    script: [['脚本', [['t', 'editor', '脚本', 'editor'], ['t', 'record', '操作录制', 'record']]]]
+  };
+  const ui = { tab: 'geom', task: {} };
+  function buildRibbon() {
+    const box = $('ribbon');
+    for (const tab in RIBBON) {
+      const rt = document.createElement('div');
+      rt.className = 'rtab'; rt.dataset.ribbon = tab; rt.hidden = true;
+      for (const [gname, items] of RIBBON[tab]) {
+        const g = document.createElement('div');
+        g.className = 'rgroup';
+        g.innerHTML = '<div class="ritems"></div><div class="rname"></div>';
+        g.lastChild.textContent = gname;
+        for (const [kind, id, text, icon] of items) {
+          const b = document.createElement('button');
+          b.className = 'rb';
+          b.innerHTML = '<svg><use href="#i-' + icon + '"/></svg><span></span>';
+          b.lastChild.textContent = text;
+          if (kind === 't') { b.dataset.task = id; b.onclick = () => setTask(id); }
+          else if (kind === 'o') b.onclick = () => OPS[id]();
+          else b.id = id;
+          g.firstChild.appendChild(b);
+        }
+        rt.appendChild(g);
+      }
+      box.appendChild(rt);
+    }
+  }
+  function setTab(tab) {
+    ui.tab = tab;
+    document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === tab));
+    document.querySelectorAll('[data-ribbon]').forEach(r => { r.hidden = r.dataset.ribbon !== tab; });
+    document.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== tab; });
+    $('dock').classList.toggle('wide', tab === 'script');
+    setTask(ui.task[tab] || document.querySelector('[data-panel=' + tab + '] [data-task]').dataset.task);
+  }
+  function setTask(id) {
+    ui.task[ui.tab] = id;
+    let title = '';
+    document.querySelectorAll('[data-panel=' + ui.tab + '] [data-task]').forEach(t => { t.hidden = t.dataset.task !== id; if (!t.hidden) title = t.dataset.title; });
+    document.querySelectorAll('[data-ribbon=' + ui.tab + '] [data-task]').forEach(b => b.classList.toggle('on', b.dataset.task === id));
+    $('taskTitle').textContent = title;
+    $('taskPanel').classList.remove('closed', 'min');
+  }
+
+  // the pane under the model manager: log, information on the selection, list of the selection
+  function setSide(name) {
+    document.querySelectorAll('[data-side]').forEach(b => b.classList.toggle('on', b.dataset.side === name));
+    document.querySelectorAll('[data-sidepane]').forEach(p => { p.hidden = p.dataset.sidepane !== name; });
+  }
+
   // ------------------------------------------------------------------ events
   function bind() {
+    buildRibbon();
     for (const id in OPS) { const el = $(id); if (el) el.addEventListener('click', OPS[id]); }
     $('btnImport').onclick = OPS.opImport; $('btnSave').onclick = saveSession; $('btnOpen').onclick = OPS.opOpen;
     $('btnUndo').onclick = () => { if (!playbackGuard() && model.undoStack.length) { api.undo(); refreshAll(); log('撤销'); } };
@@ -976,12 +1089,13 @@
     $('btnHelpClose').onclick = () => { $('help').hidden = true; };
     $('btnClearSel').onclick = clearSel;
     document.querySelectorAll('[data-view]').forEach(b => { b.onclick = () => setView(b.dataset.view); });
-    document.querySelectorAll('#tabs button').forEach(b => {
-      b.onclick = () => {
-        document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
-        document.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== b.dataset.tab; });
-      };
-    });
+    document.querySelectorAll('#tabs button').forEach(b => { b.onclick = () => setTab(b.dataset.tab); });
+    setTab(ui.tab);
+    $('btnTaskClose').onclick = () => $('taskPanel').classList.add('closed');
+    $('btnTaskMin').onclick = () => $('taskPanel').classList.toggle('min');
+    $('btnTaskShow').onclick = () => { const c = $('taskPanel').classList; if (c.contains('closed') || c.contains('min')) c.remove('closed', 'min'); else c.add('closed'); };
+    $('btnFiltMin').onclick = () => $('filters').classList.toggle('min');
+    document.querySelectorAll('[data-side]').forEach(b => { b.onclick = () => setSide(b.dataset.side); });
     document.querySelectorAll('[data-show]').forEach(c => {
       c.onchange = () => { show[c.dataset.show] = c.checked; if (c.dataset.show === 'en') rebuildTopo(); applyShow(); };
     });
@@ -1070,7 +1184,7 @@
         run('拖动顶点 N' + d.vid, () => { api.moveVertex('N' + d.vid, p, false); });
       } else if (!d.moved && d.btn === 0 && !scriptBusy) {
         const it = pick(d.x0, d.y0);
-        if (it) toggleSel(it); else if (!e.ctrlKey) clearSel();
+        if (it) { toggleSel(it); if (sel.length) setSide('info'); } else if (!e.ctrlKey) clearSel();
       }
     });
     canvas.addEventListener('wheel', e => {
@@ -1100,7 +1214,7 @@
   bind();
   setView('iso');
   resize(); refreshAll(); loop();
-  log('就绪：导入 STEP 或从“示例”里选一个模型开始');
+  log('就绪：导入 STEP，或在“文件”页的“开始”里选一个示例模型');
 
   window.BHApp = {
     model, sel, show, filt, hidden, view, cam, OPS, api, runScript, play, showStep, togglePlay, continueFromStep, importBytes, loadSession, setView, updateCamera, refreshAll, rebuildMesh, pick, toScreen, toggleSel, clearSel,
