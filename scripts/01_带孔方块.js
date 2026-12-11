@@ -14,7 +14,7 @@ const m = bh.mesh();
 const dev = bh.surfaceDeviation();
 bh.print('块 ' + bh.counts().blocks + '，六面体 ' + m.hexa + '，节点 ' + m.nodes + '，最小质量 ' + m.qmin.toFixed(3) + '，平均 ' + m.qavg.toFixed(3) + '，负体积 ' + m.negative);
 bh.print('孔壁节点到圆柱面最大偏差 ' + dev.max.toExponential(2) + '（' + dev.nodes + ' 个节点）');
-bh.assert(m.hexa === 2000 && m.nodes === 2640, '与 Magix3D 同流程结果一致（2000 六面体 / 2640 节点）');
+bh.assert(m.hexa === 2000 && m.nodes === 2640, '与基准结果一致（2000 六面体 / 2640 节点）');
 bh.assert(m.negative === 0, '没有负体积单元');
 bh.assert(dev.max < 1e-9, '孔壁节点在圆柱面上（偏差 < 1e-9）');
 bh.exportBDF('bh_hollow_box.bdf');

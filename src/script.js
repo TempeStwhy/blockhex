@@ -34,7 +34,7 @@
     '                 section 过两端、包含 normal 方向（默认取弦中点处的面法向）的平面和几何面的交线。',
     '                 没有关联的边跟随同一个四边形面对边的同形状曲面边（O 型内圈跟着壁面弯）；parallel 连同平行边一起设。',
     '                 每种形状只用它自己的算法：算不出来就报错，不会换成别的形状',
-    '         bh.setEdgeShape([E],"ortho",{from:N或[N],depth,normal?})   壁面正交（Magix3D 的 orthogonalité à la paroi）：没有关联或关联到几何面的边，',
+    '         bh.setEdgeShape([E],"ortho",{from:N或[N],depth,normal?})   壁面正交：没有关联或关联到几何面的边，',
     '                 从贴壁的顶点 from 沿壁面法向直走 depth，再用二次 Bezier 曲线接到另一端。法向默认取 from 所关联几何面在该点的法向，',
     '                 from 没有关联到几何面时要用 normal 给出',
     '【离散】 bh.setDefaultN(n) bh.setN([E],n) bh.setSize(尺寸,[E]?)',
